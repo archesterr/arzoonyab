@@ -1,0 +1,23 @@
+services:
+  app:
+    image: ghcr.io/archesterr/arzoonyab:latest
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TRUST_PROXY: "1" # nginx on the host sets X-Forwarded-For
+    ports:
+      - "127.0.0.1:8080:8080" # only nginx can reach it
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+volumes:
+  data:

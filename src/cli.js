@@ -1,0 +1,40 @@
+// Ops from the server shell:  npm run cli -- <command> [args]
+import { config } from './config.js';
+import { openDb, audit } from './db.js';
+import { extendUser, setExpiry, setBanned } from './subs.js';
+
+const db = openDb(config.dbPath);
+const [cmd, ...args] = process.argv.slice(2);
+const userId = (phone) => db.prepare('SELECT id FROM users WHERE phone = ?').get(phone)?.id ?? die(`no user ${phone}`);
+const num = (v) => (v === '-' || v == null ? null : Number(v));
+function die(msg) { console.error(msg); process.exit(1); }
+const fmt = (ms) => (ms ? new Date(ms).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' }) : '-');
+
+const commands = {
+  'make-admin': ([phone]) => { db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(userId(phone)); audit(db, null, userId(phone), 'make_admin'); },
+  extend: ([phone, days]) => console.log('expires', fmt(extendUser(db, userId(phone), Number(days), null, 'cli_extend'))),
+  expire: ([phone]) => setExpiry(db, userId(phone), Date.now()),
+  ban: ([phone]) => setBanned(db, userId(phone), true),
+  unban: ([phone]) => setBanned(db, userId(phone), false),
+  users: () => console.table(db.prepare('SELECT id, phone, role, banned, expires_at FROM users ORDER BY id').all().map((u) => ({ ...u, expires_at: fmt(u.expires_at) }))),
+  payments: () => console.table(db.prepare('SELECT p.id, u.phone, p.amount_toman, p.status, p.ref_id, p.created_at FROM payments p JOIN users u ON u.id = p.user_id ORDER BY p.id DESC LIMIT 50').all().map((p) => ({ ...p, created_at: fmt(p.created_at) }))),
+  plans: () => console.table(db.prepare('SELECT * FROM plans').all()),
+  // plan-set <id|new> <title> <days> <price_toman> [active 0/1]
+  'plan-set': ([id, title, days, price, active = '1']) => {
+    if (id === 'new') db.prepare('INSERT INTO plans(title, days, price_toman, active) VALUES (?,?,?,?)').run(title, +days, +price, +active);
+    else db.prepare('UPDATE plans SET title = ?, days = ?, price_toman = ?, active = ? WHERE id = ?').run(title, +days, +price, +active, +id);
+  },
+  bnpl: () => console.table(db.prepare('SELECT * FROM bnpl').all()),
+  // consistent online copy, safe while the app is running (no sqlite3 binary in the image)
+  backup: ([path = `/data/backup-${new Date().toISOString().slice(0, 10)}.db`]) => {
+    db.exec(`VACUUM INTO '${path.replaceAll("'", "''")}'`);
+    console.log('backup written to', path);
+  },
+  // bnpl-set <provider> <label> <installments|-> <fee_pct|-> [first_at_checkout 0/1]
+  'bnpl-set': ([provider, label, n, fee, first = '1']) =>
+    db.prepare('INSERT OR REPLACE INTO bnpl(provider, label, installments, fee_pct, first_at_checkout) VALUES (?,?,?,?,?)').run(provider, label, num(n), num(fee), +first),
+};
+
+if (!commands[cmd]) die(`commands: ${Object.keys(commands).join(', ')}`);
+commands[cmd](args);
+db.close();

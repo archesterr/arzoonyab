@@ -1,0 +1,72 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from '../src/db.js';
+import { createApp, bnplTerms } from '../src/server.js';
+import { createSearch } from '../src/search.js';
+
+let server, base, db;
+const fakeSite = { id: 'fake', label: 'Fake', search: async () => [{ title: 'Swatch Moonswatch', seller: 'S', price: 1000, link: 'https://s/1', text: 'اسنپ پی' }] };
+
+before(async () => {
+  db = openDb(':memory:');
+  const search = createSearch({ adapters: [fakeSite], getTerms: () => bnplTerms(db) });
+  server = createApp({ db, search, zp: { configured: false }, config: { cookieSecure: false, trustProxy: false, publicUrl: 'http://x' } });
+  await new Promise((r) => server.listen(0, r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => server.close());
+
+const call = (path, { body, sid, method } = {}) =>
+  fetch(base + path, {
+    method: method ?? (body ? 'POST' : 'GET'),
+    headers: { ...(body && { 'content-type': 'application/json' }), ...(sid && { cookie: `sid=${sid}` }) },
+    body: body && JSON.stringify(body),
+    redirect: 'manual',
+  });
+const sidOf = (res) => res.headers.get('set-cookie')?.match(/sid=([^;]*)/)?.[1];
+
+test('register, subscription gate, admin extend, search', async () => {
+  let r = await call('/api/register', { body: { phone: '09120000001', password: 'password123' } });
+  assert.equal(r.status, 200);
+  const sid = sidOf(r);
+  assert.equal((await r.json()).active, false);
+
+  assert.equal((await call('/api/register', { body: { phone: '09120000001', password: 'password123' } })).status, 409);
+  assert.equal((await call('/api/register', { body: { phone: '123', password: 'password123' } })).status, 400);
+  assert.equal((await call('/api/login', { body: { phone: '09120000001', password: 'nope-nope' } })).status, 401);
+  assert.equal((await call('/api/search?name=swatch&model=moonswatch', { sid })).status, 402, 'no subscription, no search');
+  assert.equal((await call('/api/search?name=swatch&model=moonswatch')).status, 401);
+  assert.equal((await call('/api/admin/users', { sid })).status, 403, 'users cannot reach admin');
+
+  // second account becomes admin (as `npm run cli -- make-admin` does) and extends the first
+  r = await call('/api/register', { body: { phone: '09120000002', password: 'password123' } });
+  const adminSid = sidOf(r);
+  db.prepare("UPDATE users SET role = 'admin' WHERE phone = '09120000002'").run();
+  const users = await (await call('/api/admin/users?q=0001', { sid: adminSid })).json();
+  assert.equal(users.length, 1);
+  r = await call('/api/admin/user', { sid: adminSid, body: { id: users[0].id, addDays: 30 } });
+  assert.ok((await r.json()).expiresAt > Date.now() + 29 * 86400_000);
+
+  r = await call('/api/search?name=swatch&model=moonswatch&payment=installment', { sid });
+  assert.equal(r.status, 200);
+  const data = await r.json();
+  assert.equal(data.results[0].installments[0].provider, 'snapppay');
+  assert.equal(data.results[0].installments[0].per, 250);
+
+  // admin expires and bans: sessions die immediately
+  await call('/api/admin/user', { sid: adminSid, body: { id: users[0].id, expireNow: true } });
+  assert.equal((await call('/api/search?name=swatch&model=moonswatch', { sid })).status, 402);
+  await call('/api/admin/user', { sid: adminSid, body: { id: users[0].id, banned: true } });
+  assert.equal((await call('/api/me', { sid })).status, 401);
+  assert.equal((await call('/api/login', { body: { phone: '09120000001', password: 'password123' } })).status, 403);
+});
+
+test('csrf / input guards and security headers', async () => {
+  const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'phone=1' });
+  assert.equal(r.status, 415);
+  const home = await call('/');
+  assert.equal(home.status, 200);
+  assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.equal((await call('/..%2f..%2fpackage.json')).status, 404);
+  assert.equal((await call('/api/pay', { body: { planId: 1 }, sid: 'bogus' })).status, 401);
+});

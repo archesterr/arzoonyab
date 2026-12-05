@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ارزون‌یاب</title>
+  <meta name="description" content="قیمت هر کالا را در فروشگاه‌های ایرانی پیدا کنید و خرید نقدی و قسطی را مقایسه کنید.">
+  <meta name="theme-color" content="#0E7C7B">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a href="#search" class="brand"><img src="/icon.svg" alt="" width="28" height="28">ارزون‌یاب</a>
+    <nav class="tabs" id="tabs" aria-label="بخش‌ها" hidden>
+      <a href="#search" data-view="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>جستجو</a>
+      <a href="#account" data-view="account">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/></svg>اشتراک</a>
+      <a href="#admin" data-view="admin" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg>کاربران</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- signed out -->
+    <section id="view-auth" class="auth" hidden>
+      <div class="hero">
+        <h1>ارزون‌ترین قیمت،<br>نقد یا قسط</h1>
+        <p>اسم و مدل کالا را بنویس؛ قیمت همه فروشگاه‌ها، هزینه ارسال، گارانتی و اقساط اسنپ‌پی و دیجی‌پی را کنار هم می‌بینی.</p>
+      </div>
+      <form id="auth-form" class="card" novalidate>
+        <div class="segmented" role="radiogroup" aria-label="ورود یا ثبت‌نام">
+          <label><input type="radio" name="mode" value="login" checked><span>ورود</span></label>
+          <label><input type="radio" name="mode" value="register"><span>ثبت‌نام</span></label>
+        </div>
+        <label class="field">شماره موبایل
+          <input name="phone" type="tel" inputmode="numeric" autocomplete="username" placeholder="۰۹۱۲۱۲۳۴۵۶۷" dir="ltr" required>
+        </label>
+        <label class="field">رمز عبور
+          <span class="pass">
+            <input name="password" type="password" autocomplete="current-password" minlength="8" dir="ltr" required>
+            <button type="button" class="link" id="show-pass" aria-pressed="false">نمایش</button>
+          </span>
+        </label>
+        <p class="error" id="auth-error" role="alert"></p>
+        <button type="submit" class="primary" id="auth-submit">ورود</button>
+      </form>
+    </section>
+
+    <!-- search -->
+    <section id="view-search" hidden>
+      <form id="search-form" class="card search" role="search">
+        <div class="fields">
+          <label class="field">چی می‌خوای بخری؟<input name="name" placeholder="ساعت سواچ" maxlength="80" autocomplete="off" enterkeyhint="next"></label>
+          <label class="field">مدل<input name="model" placeholder="MoonSwatch" maxlength="80" autocomplete="off" dir="auto" enterkeyhint="search"></label>
+        </div>
+        <div class="chips" role="group" aria-label="فیلترها">
+          <label class="chip"><input type="checkbox" name="original" value="1"><span>فقط اصل</span></label>
+          <label class="chip"><input type="checkbox" name="guaranteed" value="1"><span>گارانتی‌دار</span></label>
+          <div class="segmented small" role="radiogroup" aria-label="نوع خرید">
+            <label><input type="radio" name="payment" value="any" checked><span>همه</span></label>
+            <label><input type="radio" name="payment" value="once"><span>نقدی</span></label>
+            <label><input type="radio" name="payment" value="installment"><span>قسطی</span></label>
+          </div>
+        </div>
+        <button type="submit" class="primary">بگرد</button>
+      </form>
+      <div id="search-out" aria-live="polite"></div>
+    </section>
+
+    <!-- account -->
+    <section id="view-account" hidden>
+      <div id="pay-msg" class="banner" role="status" hidden></div>
+      <div class="card sub" id="sub-card"></div>
+      <h2>طرح‌ها</h2>
+      <div id="plans" class="plans"></div>
+      <button id="logout" class="link danger">خروج از حساب</button>
+    </section>
+
+    <!-- admin -->
+    <section id="view-admin" hidden>
+      <form id="admin-search" class="card row">
+        <input name="q" type="search" inputmode="numeric" placeholder="جستجوی شماره" aria-label="جستجوی شماره" dir="ltr">
+        <button type="submit" class="primary">جستجو</button>
+      </form>
+      <ul id="users" class="users"></ul>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
