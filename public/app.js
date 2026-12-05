@@ -189,7 +189,10 @@ async function showAccount(pay) {
   msg.textContent = pay === 'ok' ? 'پرداخت موفق بود و اشتراکت تمدید شد.' : 'پرداخت انجام نشد. اگر پولی کم شده، تا ۷۲ ساعت به حسابت برمی‌گردد.';
   me = await api('/api/me').catch(() => me);
   const left = Math.max(0, Math.ceil((me.expiresAt - Date.now()) / DAY));
-  $('#sub-card').replaceChildren(...(me.role === 'admin'
+  $('#plans-title').hidden = me.free;
+  $('#sub-card').replaceChildren(...(me.free
+    ? [el('div', { class: 'days' }, 'رایگان'), el('p', {}, 'دوره آزمایشی است و فعلاً جستجو برای همه رایگان است.')]
+    : me.role === 'admin'
     ? [el('div', { class: 'days' }, 'مدیر'), el('p', {}, 'دسترسی بدون محدودیت')]
     : me.active
       ? [el('div', { class: 'days' }, fa(left), el('small', {}, 'روز مانده')),

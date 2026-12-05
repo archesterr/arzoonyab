@@ -60,7 +60,8 @@ export function createApp({ db, search, zp, config }) {
   };
   const sessionCookie = (token, maxAge) =>
     `sid=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${config.cookieSecure ? '; Secure' : ''}`;
-  const me = (u) => ({ phone: u.phone, role: u.role, expiresAt: u.expires_at, active: isActive(u) });
+  const canSearch = (u) => config.freeMode || isActive(u);
+  const me = (u) => ({ phone: u.phone, role: u.role, expiresAt: u.expires_at, active: canSearch(u), free: !!config.freeMode });
 
   function requireUser(req) {
     const u = userFromToken(db, cookie(req, 'sid'));
@@ -105,12 +106,13 @@ export function createApp({ db, search, zp, config }) {
 
     'GET /api/me': (req, res) => send(res, 200, me(requireUser(req))),
 
-    'GET /api/plans': (req, res) =>
+    'GET /api/plans': (req, res) => config.freeMode ? send(res, 200, []) :
       send(res, 200, db.prepare('SELECT id, title, days, price_toman AS price FROM plans WHERE active = 1 ORDER BY days').all()),
 
     'POST /api/pay': async (req, res) => {
       const user = requireUser(req);
       const { planId } = await readJson(req);
+      if (config.freeMode) throw new HttpError(403, 'در دوره آزمایشی خرید اشتراک غیرفعال است');
       if (!zp.configured) throw new HttpError(503, 'درگاه پرداخت هنوز تنظیم نشده');
       const url = await startPayment(db, zp, { user, planId: Number(planId), callbackUrl: `${config.publicUrl}/api/pay/callback` });
       send(res, 200, { url });
@@ -123,7 +125,7 @@ export function createApp({ db, search, zp, config }) {
 
     'GET /api/search': async (req, res, url) => {
       const user = requireUser(req);
-      if (!isActive(user)) throw new HttpError(402, 'اشتراک شما فعال نیست');
+      if (!canSearch(user)) throw new HttpError(402, 'اشتراک شما فعال نیست');
       if (!searchLimit('s:' + user.id)) throw new HttpError(429, 'جستجوها زیاد است، یک دقیقه صبر کنید');
       const p = url.searchParams;
       const name = (p.get('name') ?? '').trim().slice(0, 80);

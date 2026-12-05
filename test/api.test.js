@@ -70,3 +70,22 @@ test('csrf / input guards and security headers', async () => {
   assert.equal((await call('/..%2f..%2fpackage.json')).status, 404);
   assert.equal((await call('/api/pay', { body: { planId: 1 }, sid: 'bogus' })).status, 401);
 });
+
+test('FREE_MODE: any logged-in user searches, payments and plans are off', async () => {
+  const fdb = openDb(':memory:');
+  const search = createSearch({ adapters: [fakeSite], getTerms: () => bnplTerms(fdb) });
+  const free = createApp({ db: fdb, search, zp: { configured: true }, config: { cookieSecure: false, trustProxy: false, publicUrl: 'http://x', freeMode: true } });
+  await new Promise((r) => free.listen(0, r));
+  const url = `http://127.0.0.1:${free.address().port}`;
+  try {
+    const r = await fetch(url + '/api/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: '09120000009', password: 'password123' }) });
+    assert.deepEqual([(await r.clone().json()).active, (await r.json()).free], [true, true]);
+    const sid = `sid=${sidOf(r)}`;
+    assert.equal((await fetch(url + '/api/search?name=swatch&model=moonswatch', { headers: { cookie: sid } })).status, 200);
+    assert.equal((await fetch(url + '/api/search?name=swatch&model=moonswatch')).status, 401, 'login still required');
+    assert.deepEqual(await (await fetch(url + '/api/plans')).json(), []);
+    assert.equal((await fetch(url + '/api/pay', { method: 'POST', headers: { 'content-type': 'application/json', cookie: sid }, body: '{"planId":1}' })).status, 403);
+  } finally {
+    free.close();
+  }
+});

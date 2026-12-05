@@ -6,6 +6,7 @@ export const config = {
   publicUrl: (env.PUBLIC_URL || 'http://localhost:8080').replace(/\/$/, ''),
   cookieSecure: env.COOKIE_SECURE !== '0',
   trustProxy: env.TRUST_PROXY === '1',
+  freeMode: env.FREE_MODE === '1', // trial period: every logged-in user can search, payments off
   searchTimeoutMs: +(env.SEARCH_TIMEOUT_MS || 7000),
   zarinpal: {
     merchant: env.ZARINPAL_MERCHANT || '',
