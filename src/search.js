@@ -1,5 +1,5 @@
-import { norm, tokens, parseShipping } from './text.js';
-import { authenticity, guarantee, bnplProviders } from './classify.js';
+import { norm, tokens, parseShipping, persian } from './text.js';
+import { authenticity, guarantee, bnplProviders, mentionsInstallments } from './classify.js';
 import { installmentPlans } from './installments.js';
 
 // adapters: an array, or a function returning one (so shops added at runtime join the next search).
@@ -7,7 +7,7 @@ import { installmentPlans } from './installments.js';
 // Item: { title, seller, price (toman), link, text?, match?, authText?, shipping?, guaranteed?, bnpl?: string[] }
 //   text: extra seller text scanned for shipping/guarantee/installments; match: text used for the model check;
 //   authText: extra text for original/fake (kept narrow on purpose: seller boilerplate says "اصل" everywhere).
-export function createSearch({ adapters, getTerms, timeoutMs = 7000 }) {
+export function createSearch({ adapters, getPlans, timeoutMs = 7000 }) {
   // No result cache (prices move every minute). Only identical searches already in flight are shared.
   const inflight = new Map();
 
@@ -41,11 +41,11 @@ export function createSearch({ adapters, getTerms, timeoutMs = 7000 }) {
       inflight.set(key, p);
     }
     const { sites, items } = await p;
-    return { query, fetchedAt: Date.now(), sites, ...shape(items, { model, original, guaranteed, payment }, getTerms()) };
+    return { query, fetchedAt: Date.now(), sites, ...shape(items, { model, original, guaranteed, payment }, getPlans()) };
   };
 }
 
-export function shape(items, { model, original, guaranteed, payment }, terms) {
+export function shape(items, { model, original, guaranteed, payment }, plans) {
   const need = tokens(model);
   const seen = new Set();
   let results = [];
@@ -61,25 +61,26 @@ export function shape(items, { model, original, guaranteed, payment }, terms) {
 
     const text = `${it.title} ${it.text ?? ''}`;
     const shipping = it.shipping ?? parseShipping(text);
-    const bnpl = [...new Set([...(it.bnpl ?? []), ...bnplProviders(text)])];
+    const accepted = [...new Set([...(it.bnpl ?? []), ...bnplProviders(text)])];
     results.push({
       site: it.site,
       siteLabel: it.siteLabel,
-      title: it.title,
-      seller: it.seller ?? null,
+      title: persian(it.title),
+      seller: it.seller ? persian(it.seller) : null,
       link: it.link,
       price: it.price,
       shipping,
       total: it.price + (shipping ?? 0),
       authenticity: authenticity(it.title + ' ' + (it.authText ?? '')),
       guaranteed: it.guaranteed ?? guarantee(text),
-      installments: installmentPlans(it.price, bnpl, terms),
+      sellerInstallments: accepted.length > 0 || mentionsInstallments(text),
+      installments: installmentPlans(it.price, plans, accepted),
     });
   }
 
   if (original) results = results.filter((r) => r.authenticity !== 'fake');
   if (guaranteed) results = results.filter((r) => r.guaranteed === true);
-  if (payment === 'installment') results = results.filter((r) => r.installments.length);
+  if (payment === 'installment') results = results.filter((r) => r.sellerInstallments);
   if (payment === 'once') for (const r of results) r.installments = [];
   results.sort((a, b) => a.total - b.total);
 

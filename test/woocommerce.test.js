@@ -48,7 +48,7 @@ test('adapter parses the Store API and skips unavailable products', async () => 
 test('shops added to the DB join the very next search', async () => {
   const db = openDb(':memory:');
   globalThis.fetch = async () => Response.json([{ name: 'X M1', permalink: 'https://w.ir/1', prices: { price: '5', currency_code: 'IRT' } }]);
-  const search = createSearch({ adapters: () => wooShops(db), getTerms: () => ({}) });
+  const search = createSearch({ adapters: () => wooShops(db), getPlans: () => [] });
   assert.equal((await search({ name: 'x', model: 'm1' })).sites.length, 0);
   db.prepare("INSERT INTO shops(domain, label) VALUES ('w.ir', 'W')").run();
   const r = await search({ name: 'x', model: 'm1' });

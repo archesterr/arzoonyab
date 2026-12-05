@@ -25,7 +25,7 @@ const commands = {
     if (id === 'new') db.prepare('INSERT INTO plans(title, days, price_toman, active) VALUES (?,?,?,?)').run(title, +days, +price, +active);
     else db.prepare('UPDATE plans SET title = ?, days = ?, price_toman = ?, active = ? WHERE id = ?').run(title, +days, +price, +active, +id);
   },
-  bnpl: () => console.table(db.prepare('SELECT * FROM bnpl').all()),
+  bnpl: () => console.table(db.prepare('SELECT * FROM bnpl_plans').all()),
   shops: () => console.table(db.prepare('SELECT * FROM shops').all()),
   // shop-add <domain> <label>: only added if the shop really answers the WooCommerce Store API
   'shop-add': async ([domain, ...label]) => {
@@ -45,9 +45,15 @@ const commands = {
     db.exec(`VACUUM INTO '${path.replaceAll("'", "''")}'`);
     console.log('backup written to', path);
   },
-  // bnpl-set <provider> <label> <installments|-> <fee_pct|-> [first_at_checkout 0/1]
-  'bnpl-set': ([provider, label, n, fee, first = '1']) =>
-    db.prepare('INSERT OR REPLACE INTO bnpl(provider, label, installments, fee_pct, first_at_checkout) VALUES (?,?,?,?,?)').run(provider, label, num(n), num(fee), +first),
+  // bnpl-set <id> <provider> <label> <installments|-> <fee|apr> <rate_min|-> [rate_max|-] [first_at_checkout 0/1]
+  'bnpl-set': ([id, provider, label, n, kind, min, max = min, first = '1']) => {
+    if (!id || !provider || !label || !['fee', 'apr'].includes(kind)) die('usage: bnpl-set <id> <provider> <label> <installments|-> <fee|apr> <rate_min|-> [rate_max|-] [first_at_checkout 0/1]');
+    db.prepare('INSERT OR REPLACE INTO bnpl_plans(id, provider, label, installments, kind, rate_min, rate_max, first_at_checkout) VALUES (?,?,?,?,?,?,?,?)')
+      .run(id, provider, label, num(n), kind, num(min), num(max), +first);
+  },
+  'bnpl-note': ([id, ...text]) => db.prepare('UPDATE bnpl_plans SET note = ? WHERE id = ?').run(text.join(' ') || null, id),
+  'bnpl-off': ([id]) => db.prepare('UPDATE bnpl_plans SET enabled = 0 WHERE id = ?').run(id),
+  'bnpl-on': ([id]) => db.prepare('UPDATE bnpl_plans SET enabled = 1 WHERE id = ?').run(id),
 };
 
 if (!commands[cmd]) die(`commands: ${Object.keys(commands).join(', ')}`);

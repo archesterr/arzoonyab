@@ -6,12 +6,22 @@ FROM busybox:1.37 AS prep
 # distroless has no shell to mkdir/chown, so the data dir is prepared here
 RUN mkdir -p /out/data && chown 65532:65532 /out/data
 
+# Vazirmatn (OFL) from the npm registry, pinned; only the variable woff2 is kept. Fails the build if it is missing.
+FROM node:22-alpine AS fonts
+WORKDIR /f
+RUN npm pack vazirmatn@33.0.3 --silent && tar xzf vazirmatn-33.0.3.tgz \
+ && f="$(find package -name 'Vazirmatn\[wght\].woff2' | head -1)" \
+ && { [ -n "$f" ] || f="$(find package -name 'Vazirmatn*wght*.woff2' ! -name '*RD*' ! -name '*UI*' ! -name '*NL*' | head -1)"; } \
+ && test -s "$f" \
+ && mkdir -p /out && cp "$f" /out/Vazirmatn.woff2
+
 FROM gcr.io/distroless/nodejs22-debian12:nonroot
 WORKDIR /app
 COPY --from=prep --chown=65532:65532 /out/data /data
 COPY package.json ./
 COPY src ./src
 COPY public ./public
+COPY --from=fonts /out/Vazirmatn.woff2 ./public/fonts/Vazirmatn.woff2
 COPY scripts ./scripts
 ENV NODE_ENV=production DB_PATH=/data/app.db PORT=8080
 VOLUME /data

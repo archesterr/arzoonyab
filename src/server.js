@@ -186,14 +186,12 @@ export function createApp({ db, search, zp, config }) {
   });
 }
 
-export function bnplTerms(db) {
-  return Object.fromEntries(db.prepare('SELECT * FROM bnpl').all().map((r) => [r.provider, r]));
-}
+export const bnplPlans = (db) => db.prepare('SELECT * FROM bnpl_plans WHERE enabled = 1').all();
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const config = defaultConfig;
   const db = openDb(config.dbPath);
-  const search = createSearch({ adapters: () => [...adapters, ...wooShops(db)], getTerms: () => bnplTerms(db), timeoutMs: config.searchTimeoutMs });
+  const search = createSearch({ adapters: () => [...adapters, ...wooShops(db)], getPlans: () => bnplPlans(db), timeoutMs: config.searchTimeoutMs });
   const server = createApp({ db, search, zp: zarinpal(config.zarinpal), config });
   server.listen(config.port, () => console.log(`listening on :${config.port}`));
   const stop = () => server.close(() => { db.close(); process.exit(0); });

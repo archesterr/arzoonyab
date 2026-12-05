@@ -1,5 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
-const fa = (n) => Number(n).toLocaleString('fa-IR');
+// Persian digits with the comma grouping Iranian shops use (۳۸,۹۰۰,۰۰۰): reads right in every font
+const fa = (n) => Number(n).toLocaleString('fa-IR').replace(/٬/g, ',');
 const faDate = (ms) => new Date(ms).toLocaleDateString('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' });
 const toLatinDigits = (s) => String(s).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const DAY = 86400_000;
@@ -162,23 +163,58 @@ function offer(r) {
       el('span', { class: `tag ${authClass}` }, authLabel),
       r.guaranteed === true && el('span', { class: 'tag' }, 'گارانتی دارد'),
       r.guaranteed === false && el('span', { class: 'tag bad' }, 'بدون گارانتی'),
-      r.installments.length > 0 && el('span', { class: 'tag plain' }, 'قسطی: ', r.installments.map((p) => p.label).join('، '))),
-    r.installments.some((p) => p.per) && el('ul', { class: 'plans-x' }, r.installments.filter((p) => p.per).map(installment)),
+      r.sellerInstallments && el('span', { class: 'tag' }, 'قسطی می‌فروشد')),
+    r.installments.length > 0 && installments(r),
     el('div', { class: 'foot' },
       el('small', { class: 'where' }, shipText(r.shipping), r.shipping > 0 ? `، جمع ${fa(r.total)}` : ''),
       linkOut(r.link, 'دیدن در فروشگاه')),
   );
 }
 
-function installment(p) {
-  const vs = (n) => (n === 0 ? el('span', { class: 'same' }, 'هم‌قیمت نقدی')
-    : n < 0 ? el('span', { class: 'same' }, `${fa(-n)} ارزان‌تر از نقدی`)
-    : el('span', { class: 'more' }, `${fa(n)} گران‌تر از نقدی`));
-  return el('li', {},
-    el('div', {}, el('b', {}, p.label), ` ${fa(p.installments)} قسط ${fa(p.per)} تومانی، `, vs(p.extra)),
-    el('div', { class: 'sub' },
-      `جمع ${fa(p.total)} تومان`, p.firstAtCheckout ? '، قسط اول موقع خرید' : '',
-      p.vsCheapest > 0 ? `؛ ${fa(p.vsCheapest)} بیشتر از ارزون‌ترین نقدی` : ''));
+// Small letter marks, not the providers' logos (those are their trademarks).
+const MARK = { snapppay: 'S', digipay: 'D', tara: 'T', torobpay: 'TP', azkivam: 'A', lendo: 'L' };
+const badge = (p) => el('span', { class: `bp bp-${p.provider}${p.accepted ? '' : ' dim'}`, 'aria-hidden': 'true' }, MARK[p.provider] ?? p.label[0]);
+const pct = (n) => `${fa(n)}٪`;
+
+// One line that answers "does the price change if I pay in installments, and by how much?"
+function headline(r) {
+  const known = r.installments.filter((p) => p.extra != null);
+  const pool = known.some((p) => p.accepted) ? known.filter((p) => p.accepted) : known;
+  const best = pool.sort((a, b) => a.extra - b.extra)[0];
+  if (!best) return 'شرایط اقساط را ببین';
+  if (best.extra === 0 && !best.extraMax) return `قسطی بدون افزایش قیمت با ${best.label}`;
+  return `قسطی دست‌کم ${fa(best.extra)} تومان گران‌تر (${pct(best.extraPct)}) با ${best.label}`;
+}
+
+function installments(r) {
+  const accepted = r.installments.filter((p) => p.accepted);
+  return el('details', { class: 'inst' },
+    el('summary', {},
+      el('span', { class: 'marks' }, r.installments.filter((p, i, a) => a.findIndex((q) => q.provider === p.provider) === i).map(badge)),
+      el('span', {}, headline(r))),
+    el('p', { class: 'hint' }, accepted.length
+      ? `این فروشنده ${accepted.map((p) => p.label).filter((v, i, a) => a.indexOf(v) === i).join('، ')} را می‌پذیرد. بقیه را قبل از خرید از فروشنده بپرس.`
+      : r.sellerInstallments
+        ? 'این فروشنده قسطی می‌فروشد ولی روشش را اعلام نکرده. قبل از خرید بپرس.'
+        : 'این فروشنده چیزی درباره قسطی اعلام نکرده. اگر بپذیرد، هزینه‌ها این‌طور است:'),
+    el('ul', {}, r.installments.map((p) => plan(p))));
+}
+
+function plan(p) {
+  const range = (a, b, f) => (b != null && b !== a ? `${f(a)} تا ${f(b)}` : f(a));
+  const count = p.per ? `${fa(p.installments)} قسط ${range(p.per, p.perMax, fa)} تومانی`
+    : p.installments ? `${fa(p.installments)} قسط` : 'تعداد قسط را خودش تعیین می‌کند';
+  const change = p.extra == null
+    ? el('span', { class: 'muted' }, 'کارمزد موقع پرداخت اعلام می‌شود')
+    : p.extra === 0 && !p.extraMax
+      ? el('span', { class: 'same' }, 'قیمت تغییر نمی‌کند')
+      : el('span', { class: 'more' }, `${range(p.extra, p.extraMax, fa)} تومان گران‌تر (${range(p.extraPct, p.extraPctMax, pct)})`);
+  return el('li', { class: p.accepted ? 'yes' : '' },
+    el('div', { class: 'head' }, badge(p), el('b', {}, p.label), p.accepted && el('span', { class: 'ok' }, 'این فروشنده می‌پذیرد')),
+    el('div', {}, count, p.firstAtCheckout ? '، قسط اول موقع خرید' : ''),
+    el('div', {}, 'تغییر قیمت: ', change, p.total != null && p.extra > 0 ? `، جمع ${range(p.total, p.totalMax, fa)}` : ''),
+    p.vsCheapest > 0 && el('div', { class: 'muted' }, `${fa(p.vsCheapest)} تومان بیشتر از ارزون‌ترین خرید نقدی`),
+    p.note && el('div', { class: 'muted' }, p.note));
 }
 
 /* account */

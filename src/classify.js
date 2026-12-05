@@ -29,12 +29,13 @@ const PROVIDERS = {
   tara: w('تارا|tara'),
   azkivam: w('ازکی\\s*وام|azkivam|azki\\s*vam'),
   lendo: w('لندو|lendo'),
+  torobpay: w('ترب\\s*پی|torob\\s*pay|torobpay'),
 };
 const GENERIC = /اقساط|قسطی|installment/;
 
-export function bnplProviders(text) {
+export const bnplProviders = (text) => {
   const t = norm(text);
-  const found = Object.keys(PROVIDERS).filter((k) => PROVIDERS[k].test(t));
-  if (!found.length && GENERIC.test(t)) found.push('generic');
-  return found;
-}
+  return Object.keys(PROVIDERS).filter((k) => PROVIDERS[k].test(t));
+};
+
+export const mentionsInstallments = (text) => GENERIC.test(norm(text));

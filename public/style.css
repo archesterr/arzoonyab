@@ -1,15 +1,9 @@
-/* B Nazanin is used when installed on the device or when its files are placed in public/fonts/.
-   Latin text (model names) falls through to the next family. */
+/* Vazirmatn (OFL, open source): the standard Persian UI face. The Docker build fetches it from npm into
+   public/fonts/ and it is served from our own domain, no CDN. Without the file the system font is used. */
 @font-face {
-  font-family: "B Nazanin";
-  src: local("B Nazanin"), local("BNazanin"), url("/fonts/BNazanin.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: "B Nazanin";
-  src: local("B Nazanin Bold"), local("BNazaninBold"), url("/fonts/BNazanin-Bold.woff2") format("woff2");
-  font-weight: 700;
+  font-family: Vazirmatn;
+  src: url("/fonts/Vazirmatn.woff2") format("woff2-variations"), url("/fonts/Vazirmatn.woff2") format("woff2");
+  font-weight: 100 900;
   font-display: swap;
 }
 
@@ -30,9 +24,9 @@
   --r-md: 12px;
   --tabbar: 64px;
   color-scheme: light dark;
-  font-family: "B Nazanin", Vazirmatn, "Noto Naskh Arabic", Tahoma, sans-serif;
-  font-size: 18px; /* Nazanin's x-height is small: 18px reads like 16px elsewhere */
-  line-height: 1.75;
+  font-family: Vazirmatn, "Noto Sans Arabic", Tahoma, sans-serif;
+  font-size: 16px;
+  line-height: 1.8;
   background: var(--paper);
   color: var(--ink);
   -webkit-tap-highlight-color: transparent;
@@ -177,11 +171,33 @@ button:disabled { opacity: .55; cursor: progress; }
 .offer .foot { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-top: .5rem; padding-top: .55rem; border-top: 1px dashed var(--line); }
 .offer .foot a { font-weight: 700; text-decoration: none; white-space: nowrap; }
 
-.plans-x { grid-column: 1 / -1; list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .4rem; }
-.plans-x li { background: var(--paper); border-radius: var(--r-md); padding: .45rem .75rem; font-size: .92rem; }
-.plans-x .more { color: var(--crimson); }
-.plans-x .same { color: var(--tile-deep); }
-.plans-x .sub { color: var(--muted); font-size: .85rem; }
+.inst { grid-column: 1 / -1; margin-top: .6rem; border-radius: var(--r-md); background: var(--paper); }
+.inst summary { display: flex; align-items: center; gap: .6rem; padding: .55rem .75rem; cursor: pointer; list-style: none; font-size: .92rem; font-weight: 700; }
+.inst summary::-webkit-details-marker { display: none; }
+.inst summary::after { content: "▾"; margin-inline-start: auto; color: var(--muted); transition: transform .15s; }
+.inst[open] summary::after { transform: rotate(180deg); }
+.inst .marks { display: flex; flex-shrink: 0; }
+.inst .marks .bp { width: 22px; height: 22px; font-size: .62rem; margin-inline-start: -5px; box-shadow: 0 0 0 2px var(--paper); }
+.inst .marks .bp:first-child { margin-inline-start: 0; }
+.inst .hint { margin: 0; padding: 0 .75rem .4rem; color: var(--muted); font-size: .85rem; }
+.inst ul { list-style: none; margin: 0; padding: 0 .5rem .5rem; display: grid; gap: .35rem; }
+.inst li { background: var(--surface); border-radius: 10px; padding: .5rem .7rem; font-size: .9rem; line-height: 1.7; border: 1px solid transparent; }
+.inst li.yes { border-color: var(--tile); }
+.inst .head { display: flex; align-items: center; gap: .45rem; margin-bottom: .1rem; }
+.inst .ok { margin-inline-start: auto; font-size: .78rem; color: var(--tile-deep); background: var(--tile-soft); padding: 0 .5rem; border-radius: 999px; }
+.inst .more { color: var(--crimson); font-weight: 700; }
+.inst .same { color: var(--tile-deep); font-weight: 700; }
+.inst .muted { color: var(--muted); font-size: .82rem; }
+
+/* provider marks: letters on a colour, so each provider is recognisable at a glance */
+.bp { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font: 700 .72rem/1 system-ui, sans-serif; letter-spacing: -.02em; flex-shrink: 0; }
+.bp.dim { opacity: .45; }
+.bp-snapppay { background: #13A86B; }
+.bp-digipay { background: #2D6BE4; }
+.bp-tara { background: #7A3FD1; }
+.bp-torobpay { background: #D9475A; }
+.bp-azkivam { background: #E07B12; }
+.bp-lendo { background: #2A9BB5; }
 
 .empty { text-align: center; color: var(--muted); padding: 2.5rem 1rem; }
 .empty strong { display: block; color: var(--ink); font-size: 1.1rem; margin-bottom: .3rem; }

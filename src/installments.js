@@ -1,18 +1,44 @@
-// One row per provider for a given cash price (toman).
-// total/per/extra stay null when the provider's terms are unknown: never guess money.
-export function installmentPlans(price, providers, terms) {
-  return providers.map((id) => {
-    const t = terms[id] ?? { provider: id, label: id, installments: null, fee_pct: null, first_at_checkout: 1 };
-    const total = t.fee_pct == null ? null : Math.round(price * (1 + t.fee_pct / 100));
-    const per = total != null && t.installments ? Math.ceil(total / t.installments) : null;
-    return {
-      provider: id,
-      label: t.label,
-      installments: t.installments,
-      firstAtCheckout: !!t.first_at_checkout,
-      total,
-      per,
-      extra: total == null ? null : total - price,
-    };
-  });
+// Plan rows come from the bnpl_plans table:
+//   kind 'fee' = flat markup on the price (BNPL like SnappPay/DigiPay 4-installment)
+//   kind 'apr' = yearly rate, repaid as an amortized loan (DigiPay 12-month credit)
+// rate_min..rate_max is a range because providers price by user level; null rate = terms unknown.
+
+function totalFor(price, plan, rate) {
+  if (rate == null) return null;
+  if (plan.kind === 'apr') {
+    if (!plan.installments) return null;
+    const r = rate / 1200;
+    if (r === 0) return price;
+    return Math.round((price * r) / (1 - (1 + r) ** -plan.installments) * plan.installments);
+  }
+  return Math.round(price * (1 + rate / 100));
+}
+
+// Every plan for one cash price. `accepted` = providers the seller is known to take.
+export function installmentPlans(price, plans, accepted = []) {
+  return plans
+    .map((p) => {
+      const total = totalFor(price, p, p.rate_min);
+      const totalMax = totalFor(price, p, p.rate_max ?? p.rate_min);
+      const per = (t) => (t == null || !p.installments ? null : Math.ceil(t / p.installments));
+      return {
+        id: p.id,
+        provider: p.provider,
+        label: p.label,
+        installments: p.installments,
+        firstAtCheckout: !!p.first_at_checkout,
+        accepted: accepted.includes(p.provider),
+        total,
+        totalMax,
+        per: per(total),
+        perMax: per(totalMax),
+        extra: total == null ? null : total - price,
+        extraMax: totalMax == null ? null : totalMax - price,
+        extraPct: total == null ? null : Math.round(((total - price) / price) * 1000) / 10,
+        extraPctMax: totalMax == null ? null : Math.round(((totalMax - price) / price) * 1000) / 10,
+        note: p.note ?? null,
+      };
+    })
+    // plans the seller confirmed first, then cheapest; unknown terms last
+    .sort((a, b) => b.accepted - a.accepted || (a.total ?? Infinity) - (b.total ?? Infinity));
 }

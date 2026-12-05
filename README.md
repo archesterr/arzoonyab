@@ -26,9 +26,9 @@ The app listens on `127.0.0.1:8080` only; nginx terminates TLS and rate-limits `
 
 ## Font
 
-The UI uses **B Nazanin** when it is installed on the visitor's device, or when you put
-`BNazanin.woff2` and `BNazanin-Bold.woff2` in `public/fonts/`. B Nazanin is freeware but not
-open source; check its license before serving it. Without it the UI falls back to Vazirmatn / Noto Naskh / Tahoma.
+The UI uses **Vazirmatn** (open source, OFL), the standard Persian screen font. The Docker build
+downloads a pinned version from the npm registry and serves it from your own domain (no CDN, nothing
+blocked for users). For local development without Docker, put `Vazirmatn.woff2` in `public/fonts/`.
 
 ## First run checks
 
@@ -55,7 +55,7 @@ The **کاربران** tab lets you add or remove days, expire or ban users. Sam
 | `expire <phone>` / `ban <phone>` / `unban <phone>` | |
 | `users`, `payments`, `plans`, `bnpl` | list |
 | `plan-set <id\|new> <title> <days> <price_toman> [active]` | subscription plans |
-| `bnpl-set <provider> <label> <installments\|-> <fee_pct\|-> [first_at_checkout]` | installment terms |
+| `bnpl`, `bnpl-set`, `bnpl-note`, `bnpl-on`, `bnpl-off` | installment plans (see below) |
 | `backup [path]` | consistent copy of the database, safe while running |
 | `shops`, `shop-add <domain> <label>`, `shop-rm <domain>` | extra WooCommerce shops (see below) |
 
@@ -73,9 +73,37 @@ API doesn't answer (not WooCommerce, API disabled, or behind a firewall). Prices
 IRR, IRT, IRHT and IRHR to toman. To check whether a site is WooCommerce before adding it, open
 `https://<domain>/wp-json/wc/store/v1/products?per_page=1` in a browser: a JSON list means yes.
 
-Only SnappPay's 4-installment, no-fee plan is preset. DigiPay, Tara, Azkivam and Lendo fees differ by
-merchant and plan, so they start as unknown and the app says "check the seller's site" instead of
-guessing. Set real values with `bnpl-set`, e.g. `bnpl-set digipay دیجی‌پی 4 12 1`.
+### Installment plans
+
+Every result lists every enabled plan, with the price change in toman and percent. Plans the seller is
+confirmed to accept come first; the rest say "ask the seller". Two kinds of plan:
+
+- `fee`: a flat markup on the price (SnappPay 4 installments: 0%)
+- `apr`: a yearly rate repaid as a loan (DigiPay 12 months: 23%); the total is the real amortized total
+
+Seeded from public comparisons (Dec 2026). A rate left empty (`-`) means the provider quotes it at checkout,
+so the app shows "fee announced at payment" instead of guessing. Providers change terms; keep them current:
+
+```sh
+arz bnpl                                                       # list
+arz bnpl-set digipay-4 digipay "دیجی‌پی ۴ قسطه" 4 fee 5 5 1    # e.g. a 5% fee, first installment at checkout
+arz bnpl-note digipay-4 "قسط اول ۲۵٪ موقع خرید"
+arz bnpl-off lendo
+```
+
+## More shops (WooCommerce)
+
+Most small Iranian online shops run WordPress + WooCommerce, which has a public product search API.
+Add any of them without code changes; the next search includes it:
+
+```sh
+docker compose exec app /nodejs/bin/node --disable-warning=ExperimentalWarning src/cli.js shop-add example-shop.ir "فروشگاه نمونه"
+```
+
+`shop-add` first calls `https://<domain>/wp-json/wc/store/v1/products` and refuses the shop if that
+API doesn't answer (not WooCommerce, API disabled, or behind a firewall). Prices are converted from
+IRR, IRT, IRHT and IRHR to toman. To check whether a site is WooCommerce before adding it, open
+`https://<domain>/wp-json/wc/store/v1/products?per_page=1` in a browser: a JSON list means yes.
 
 ## Develop
 

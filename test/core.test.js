@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { norm, parsePrice, parseShipping } from '../src/text.js';
-import { authenticity, guarantee, bnplProviders } from '../src/classify.js';
+import { norm, parsePrice, parseShipping, persian } from '../src/text.js';
+import { authenticity, guarantee, bnplProviders, mentionsInstallments } from '../src/classify.js';
 import { installmentPlans } from '../src/installments.js';
 import { createSearch, shape } from '../src/search.js';
 import { openDb } from '../src/db.js';
@@ -9,10 +9,8 @@ import { extendUser, confirmPayment } from '../src/subs.js';
 import { hashPassword, verifyPassword } from '../src/auth.js';
 import { strings } from '../src/adapters/util.js';
 
-const TERMS = {
-  snapppay: { provider: 'snapppay', label: 'اسنپ‌پی', installments: 4, fee_pct: 0, first_at_checkout: 1 },
-  digipay: { provider: 'digipay', label: 'دیجی‌پی', installments: null, fee_pct: null, first_at_checkout: 1 },
-};
+// The real seeds: tests run against what users will see.
+const PLANS = openDb(':memory:').prepare('SELECT * FROM bnpl_plans WHERE enabled = 1').all();
 
 test('persian text', () => {
   assert.equal(norm('آیفون ۱۳ كيس'), 'آیفون 13 کیس');
@@ -35,17 +33,34 @@ test('original / fake / guarantee / installment detection', () => {
   assert.equal(guarantee('بدون گارانتی'), false);
   assert.equal(guarantee('موجود'), null);
   assert.deepEqual(bnplProviders('خرید با اسنپ‌پی و دیجی پی'), ['snapppay', 'digipay']);
-  assert.deepEqual(bnplProviders('امکان خرید اقساطی'), ['generic']);
+  assert.deepEqual(bnplProviders('پرداخت با ترب‌پی یا تارا'), ['tara', 'torobpay']);
+  assert.deepEqual(bnplProviders('امکان خرید اقساطی'), []);
+  assert.ok(mentionsInstallments('امکان خرید اقساطی'));
   assert.deepEqual(bnplProviders('ستاره تارانتو'), []);
   assert.equal(strings({ installment: false, a: ['x', { b: 'y' }] }), 'x y');
 });
 
-test('installment math never invents unknown fees', () => {
-  const [snapp, digi] = installmentPlans(10_000_001, ['snapppay', 'digipay'], TERMS);
-  assert.deepEqual([snapp.total, snapp.per, snapp.extra], [10_000_001, 2_500_001, 0]);
-  assert.deepEqual([digi.total, digi.per, digi.extra], [null, null, null]);
-  const [fee] = installmentPlans(1_000_000, ['x'], { x: { label: 'x', installments: 6, fee_pct: 12, first_at_checkout: 0 } });
-  assert.deepEqual([fee.total, fee.per, fee.extra, fee.firstAtCheckout], [1_120_000, 186_667, 120_000, false]);
+test('installment math: every provider listed, unknown fees never guessed', () => {
+  const rows = installmentPlans(10_000_001, PLANS, ['digipay']);
+  const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  assert.deepEqual(Object.keys(by).sort(), ['azkivam', 'digipay-12', 'digipay-4', 'lendo', 'snapppay-4', 'tara-2', 'torobpay']);
+  assert.deepEqual(rows.slice(0, 2).map((r) => r.provider), ['digipay', 'digipay'], 'plans the seller accepts come first');
+  assert.ok(rows.filter((r) => r.provider === 'digipay').every((r) => r.accepted));
+  assert.deepEqual([by['snapppay-4'].total, by['snapppay-4'].per, by['snapppay-4'].extra, by['snapppay-4'].extraPct], [10_000_001, 2_500_001, 0, 0]);
+  assert.deepEqual([by['tara-2'].per, by['tara-2'].firstAtCheckout], [5_000_001, false]);
+  assert.deepEqual([by['digipay-4'].total, by['digipay-4'].per, by['digipay-4'].extra], [null, null, null], 'fee quoted at checkout');
+  assert.deepEqual([by.torobpay.total, by.torobpay.per, by.torobpay.extra], [10_000_001, null, 0], '0% fee, installment count unknown');
+  // 23% a year over 12 months, amortized: about 12.5% more than cash
+  const loan = installmentPlans(12_000_000, PLANS).find((r) => r.id === 'digipay-12');
+  assert.ok(loan.extraPct > 12 && loan.extraPct < 13, String(loan.extraPct));
+  assert.equal(loan.per * 12 - loan.total < 12, true);
+  // APR math cross-check: 0% APR returns the price, flat fee adds exactly the percentage
+  assert.equal(installmentPlans(1_000_000, [{ id: 'z', provider: 'z', label: 'z', installments: 6, kind: 'apr', rate_min: 0 }])[0].total, 1_000_000);
+  assert.equal(installmentPlans(1_000_000, [{ id: 'f', provider: 'f', label: 'f', installments: 4, kind: 'fee', rate_min: 5, rate_max: 8 }])[0].extraMax, 80_000);
+});
+
+test('display text is standard Persian', () => {
+  assert.equal(persian('  ساعت  مچي ٣ تايي  كلاسيك ـ  '), 'ساعت مچی ۳ تایی کلاسیک');
 });
 
 test('shape: relevance, filters, sort, diff vs cheapest cash', () => {
@@ -56,25 +71,27 @@ test('shape: relevance, filters, sort, diff vs cheapest cash', () => {
     { site: 's', title: 'ساعت Moonswatch', seller: 'D', price: 0, link: 'https://d/1' },
     { site: 's', title: 'ساعت Moonswatch', seller: 'E', price: 10, link: 'javascript:alert(1)' },
   ];
-  const all = shape(items, { model: 'moonswatch' }, TERMS);
+  const all = shape(items, { model: 'moonswatch' }, PLANS);
   assert.deepEqual(all.results.map((r) => r.seller), ['B', 'A']);
   assert.equal(all.cheapestCash, 30_100_000, 'the replica (B) is not the reference price');
   assert.equal(all.results[1].best, true);
   assert.equal(all.results[1].total, 30_100_000);
-  assert.equal(all.results[1].installments[0].vsCheapest, 0);
-  assert.equal(shape([items[1]], { model: 'moonswatch' }, TERMS).cheapestCash, 5_000_000, 'falls back when only replicas exist');
+  const snapp = all.results[1].installments.find((p) => p.id === 'snapppay-4');
+  assert.deepEqual([snapp.accepted, snapp.vsCheapest], [true, 0]);
+  assert.equal(all.results[0].sellerInstallments, false);
+  assert.equal(shape([items[1]], { model: 'moonswatch' }, PLANS).cheapestCash, 5_000_000, 'falls back when only replicas exist');
 
-  assert.deepEqual(shape(items, { model: 'moonswatch', original: true }, TERMS).results.map((r) => r.seller), ['A']);
-  assert.deepEqual(shape(items, { model: 'moonswatch', guaranteed: true }, TERMS).results.map((r) => r.seller), ['A']);
-  assert.deepEqual(shape(items, { model: 'moonswatch', payment: 'installment' }, TERMS).results.map((r) => r.seller), ['A']);
-  assert.ok(shape(items, { model: 'moonswatch', payment: 'once' }, TERMS).results.every((r) => !r.installments.length));
+  assert.deepEqual(shape(items, { model: 'moonswatch', original: true }, PLANS).results.map((r) => r.seller), ['A']);
+  assert.deepEqual(shape(items, { model: 'moonswatch', guaranteed: true }, PLANS).results.map((r) => r.seller), ['A']);
+  assert.deepEqual(shape(items, { model: 'moonswatch', payment: 'installment' }, PLANS).results.map((r) => r.seller), ['A']);
+  assert.ok(shape(items, { model: 'moonswatch', payment: 'once' }, PLANS).results.every((r) => !r.installments.length));
 });
 
 test('search: coalesces identical in-flight queries, survives a dead site', async () => {
   let calls = 0;
   const fast = { id: 'f', label: 'F', search: async () => { calls++; await new Promise((r) => setTimeout(r, 20)); return [{ title: 'x m1', price: 1, link: 'https://f/1' }]; } };
   const dead = { id: 'd', label: 'D', search: (q, signal) => new Promise((_, rej) => signal.addEventListener('abort', () => rej(signal.reason))) };
-  const search = createSearch({ adapters: [fast, dead], getTerms: () => TERMS, timeoutMs: 100 });
+  const search = createSearch({ adapters: [fast, dead], getPlans: () => PLANS, timeoutMs: 100 });
   const [a, b] = await Promise.all([search({ name: 'x', model: 'm1' }), search({ name: 'x', model: 'm1' })]);
   assert.equal(calls, 1);
   assert.equal(a.results.length, 1);

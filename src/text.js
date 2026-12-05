@@ -9,6 +9,15 @@ export function norm(s) {
     .toLowerCase();
 }
 
+// For text shown to users: upstream shops mix Arabic letters/digits into Persian titles.
+export const persian = (s) => String(s ?? '')
+  .replace(/[يى]/g, 'ی')
+  .replace(/ك/g, 'ک')
+  .replace(/[٠-٩]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d.charCodeAt(0) - 0x0660])
+  .replace(/ـ/g, '')
+  .replace(/\s+/g, ' ')
+  .trim();
+
 export const tokens = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 // Prices are whole tomans/rials, so every separator (, . ٫ ٬) is a thousands separator.

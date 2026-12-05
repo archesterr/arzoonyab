@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
-import { createApp, bnplTerms } from '../src/server.js';
+import { createApp, bnplPlans } from '../src/server.js';
 import { createSearch } from '../src/search.js';
 
 let server, base, db;
@@ -9,7 +9,7 @@ const fakeSite = { id: 'fake', label: 'Fake', search: async () => [{ title: 'Swa
 
 before(async () => {
   db = openDb(':memory:');
-  const search = createSearch({ adapters: [fakeSite], getTerms: () => bnplTerms(db) });
+  const search = createSearch({ adapters: [fakeSite], getPlans: () => bnplPlans(db) });
   server = createApp({ db, search, zp: { configured: false }, config: { cookieSecure: false, trustProxy: false, publicUrl: 'http://x' } });
   await new Promise((r) => server.listen(0, r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -50,8 +50,9 @@ test('register, subscription gate, admin extend, search', async () => {
   r = await call('/api/search?name=swatch&model=moonswatch&payment=installment', { sid });
   assert.equal(r.status, 200);
   const data = await r.json();
-  assert.equal(data.results[0].installments[0].provider, 'snapppay');
+  assert.equal(data.results[0].installments[0].provider, 'snapppay', 'the plan the seller accepts is first');
   assert.equal(data.results[0].installments[0].per, 250);
+  assert.ok(data.results[0].installments.length >= 7, 'every provider is listed');
 
   // admin expires and bans: sessions die immediately
   await call('/api/admin/user', { sid: adminSid, body: { id: users[0].id, expireNow: true } });
@@ -73,7 +74,7 @@ test('csrf / input guards and security headers', async () => {
 
 test('FREE_MODE: any logged-in user searches, payments and plans are off', async () => {
   const fdb = openDb(':memory:');
-  const search = createSearch({ adapters: [fakeSite], getTerms: () => bnplTerms(fdb) });
+  const search = createSearch({ adapters: [fakeSite], getPlans: () => bnplPlans(fdb) });
   const free = createApp({ db: fdb, search, zp: { configured: true }, config: { cookieSecure: false, trustProxy: false, publicUrl: 'http://x', freeMode: true } });
   await new Promise((r) => free.listen(0, r));
   const url = `http://127.0.0.1:${free.address().port}`;
