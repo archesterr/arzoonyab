@@ -214,6 +214,14 @@ async function checkShown() {
   for (const r of todo) r.check = 'pending';
   let done = 0;
   const tick = () => { current.progress.textContent = done < todo.length ? `(بررسی در سایت فروشگاه‌ها: ${fa(done)} از ${fa(todo.length)})` : ''; };
+  // admins: how many checks failed and why, so a broken source is visible at a glance
+  const adminSummary = () => {
+    if (me?.role !== 'admin') return '';
+    const failed = todo.filter((r) => r.check === 'failed');
+    const why = {};
+    for (const r of failed) why[r.debug?.reason ?? '?'] = (why[r.debug?.reason ?? '?'] ?? 0) + 1;
+    return ` [مدیر: ${todo.length - failed.length} بررسی شد، ${failed.length} ناموفق${failed.length ? ` (${Object.entries(why).map(([k, n]) => `${k}: ${n}`).join('، ')})` : ''}]`;
+  };
   tick();
   const batches = [];
   for (let i = 0; i < todo.length; i += 10) batches.push(todo.slice(i, i + 10));
@@ -224,10 +232,14 @@ async function checkShown() {
     done += batch.length;
     if (view === current) tick();
   }));
-  if (view === current) draw(); // re-sort once, on checked prices
+  if (view === current) {
+    draw(); // re-sort once, on checked prices
+    view.progress.textContent = adminSummary();
+  }
 }
 
 function applyCheck(r, v) {
+  r.debug = v?.debug ?? (v?.reason ? { reason: v.reason } : null); // only admins receive these
   if (!v?.ok) { r.check = 'failed'; return; }
   r.check = 'done';
   r.link = v.url; // straight to the product page on the shop
@@ -264,6 +276,9 @@ function offer(r) {
       el('small', {}, 'تومان'),
       linkOut(r.link, 'خرید', 'btn')),
     view.pay !== 'once' && r.providers.length > 0 && installments(r),
+    me?.role === 'admin' && r.debug && el('div', { class: 'dbg', dir: 'ltr' }, r.debug.reason
+      ? `check failed: ${r.debug.reason}`
+      : `price: ${r.debug.price} | checkout gateways: ${r.debug.gateways?.join(', ') ?? '-'} | page: ${r.debug.fromPage.join(', ') || '-'} | listing: ${r.debug.fromListing.join(', ') || '-'}`),
   );
 }
 

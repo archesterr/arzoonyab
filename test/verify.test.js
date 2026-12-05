@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { productData, toToman, stock, pageProviders, createVerifier } from '../src/verify.js';
+import { productData, toToman, stock, pageProviders, createVerifier, gatewayProviders } from '../src/verify.js';
 import { openDb } from '../src/db.js';
 
 const PLANS = openDb(':memory:').prepare('SELECT * FROM bnpl_plans WHERE enabled = 1').all();
@@ -49,4 +49,27 @@ test('verifier: resolves aggregator links, checks the price, recomputes plans', 
 
   const c = await verify({ link: 'https://shop.ir/p/3', price: 13038000 });
   assert.equal(c.inStock, false);
+});
+
+test('WooCommerce checkout gateways reveal every installment provider, cached per shop', async () => {
+  assert.deepEqual(gatewayProviders(['bacs', 'WC_Gateway_SnappPay', 'digipay_bnpl', 'torobpay', 'azkivam_gateway', 'zarinpal']), ['snapppay', 'digipay', 'torobpay', 'azkivam']);
+  let cartCalls = 0;
+  const fetchFn = async (url) => {
+    if (url.endsWith('/wp-json/wc/store/v1/cart')) { cartCalls++; return { url, body: Buffer.from(JSON.stringify({ items: [], payment_methods: ['zarinpal', 'snapppay', 'WC_Digipay'] })) }; }
+    return { url, body: Buffer.from('<link href="/wp-content/x.css">' + ld({ '@type': 'Product', offers: { price: 10000000, priceCurrency: 'IRT' } })) };
+  };
+  const verify = createVerifier({ getPlans: () => PLANS, isAggregator: () => false, fetchFn });
+  const v = await verify({ link: 'https://woo.ir/product/a', price: 10000000 });
+  assert.deepEqual(v.providers, ['snapppay', 'digipay']);
+  assert.deepEqual(v.installments.map((p) => p.id), ['snapppay-4'], 'digipay is accepted (icon) but its fee is unknown (no numbers)');
+  assert.deepEqual(v.debug.gateways, ['zarinpal', 'snapppay', 'WC_Digipay']);
+  await verify({ link: 'https://woo.ir/product/b', price: 10000000 });
+  assert.equal(cartCalls, 1, 'gateways cached per shop');
+});
+
+test('failed checks say why (for admins)', async () => {
+  const verify = createVerifier({ getPlans: () => PLANS, isAggregator: () => true, resolveFn: async () => null,
+    fetchFn: async () => { throw new Error('HTTP 403'); } });
+  assert.deepEqual(await verify({ link: '/go?u=' + encodeURIComponent('https://torob.com/p/x/') }), { ok: false, reason: 'resolve' });
+  assert.deepEqual(await verify({ link: 'https://shop.ir/p' }), { ok: false, reason: 'fetch: HTTP 403', url: 'https://shop.ir/p' });
 });

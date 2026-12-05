@@ -57,6 +57,7 @@ The **کاربران** tab lets you add or remove days, expire or ban users. Sam
 | `plan-set <id\|new> <title> <days> <price_toman> [active]` | subscription plans |
 | `bnpl`, `bnpl-set`, `bnpl-note`, `bnpl-on`, `bnpl-off` | installment plans (see below) |
 | `backup [path]` | consistent copy of the database, safe while running |
+| `inspect <shop or torob url> [price]` | run the shop-page check on one link and print where each fact came from |
 | `shops`, `shop-add <domain> <label>`, `shop-rm <domain>` | extra WooCommerce shops (see below) |
 
 ## More shops (WooCommerce)
@@ -84,7 +85,8 @@ CSP. Missing ones are retried every 6 hours. To use a different file, put `<prov
 
 Every offer on screen is checked on the shop's own product page (batches of 10, `POST /api/verify`):
 the price and stock from the page's schema.org/OpenGraph data, shipping when published, and which installment
-providers the page offers. Out-of-stock offers are removed, changed prices are updated, plans are recomputed on
+providers the shop accepts: from the gateways a WooCommerce shop has enabled at checkout (its public Store API
+cart, cached 12h per shop), from the provider scripts/names on the page, and from the listing. Out-of-stock offers are removed, changed prices are updated, plans are recomputed on
 the checked price. The server only fetches links it signed in the search response, and never private or internal
 addresses (every redirect hop is re-checked).
 
@@ -96,7 +98,7 @@ page) and every number of the plan is known. Nothing is shown as "unknown". Two 
 - `fee`: a flat markup on the price (SnappPay 4 installments: 0%)
 - `apr`: a yearly rate repaid as a loan (Azkivam 12 months: 22–26%); the total is the real amortized total
 
-Seeded from public sources (Dec 2026): SnappPay 4, TorobPay 4, Tara 2 (all 0%), Azkivam 12 months (22–26%).
+Seeded from public sources (Dec 2026): SnappPay 4, TorobPay 4, Tara 2 (all 0%), Azkivam 12 and 18 months (22–26%).
 DigiPay and Lendo don't publish a fixed fee table, so their plans stay hidden until you enter real terms.
 Providers change terms; keep them current:
 

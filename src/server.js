@@ -178,9 +178,11 @@ export function createApp({ db, search, zp, config, logos = {}, logoDir = null, 
         if (!it?.sig || sign(link) !== it.sig) return { sig: it?.sig, ok: false };
         const offer = { link, price: Number(it.price) || null, listPrice: Number(it.listPrice) || null, accepted: Array.isArray(it.accepted) ? it.accepted.map(String) : [] };
         try {
-          return { sig: it.sig, ...(await verify(offer, AbortSignal.timeout(9000))) };
-        } catch {
-          return { sig: it.sig, ok: false };
+          const v = await verify(offer, AbortSignal.timeout(9000));
+          if (user.role !== 'admin') { delete v.debug; delete v.reason; }
+          return { sig: it.sig, ...v };
+        } catch (e) {
+          return { sig: it.sig, ok: false, ...(user.role === 'admin' && { reason: e.message }) };
         }
       }));
       send(res, 200, out);

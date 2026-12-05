@@ -200,6 +200,7 @@ button:disabled { opacity: .55; cursor: progress; }
 .tag.ok { border-color: transparent; background: var(--tile-soft); color: var(--tile-deep); }
 .offer.pending .buy b { opacity: .45; }
 .toolbar .checking { color: var(--tile-deep); }
+.offer .dbg { grid-column: 1 / -1; margin-top: .4rem; font: .72rem/1.5 ui-monospace, monospace; color: var(--muted); text-align: left; overflow-wrap: anywhere; }
 .tag.bad { border-color: color-mix(in srgb, var(--crimson) 40%, transparent); color: var(--crimson); }
 
 .buy { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: .1rem; text-align: left; white-space: nowrap; }

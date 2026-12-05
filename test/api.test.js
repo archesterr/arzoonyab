@@ -113,7 +113,7 @@ test('verify only fetches links this server signed; logos are served sandboxed',
   const app = createApp({
     db: vdb, search: createSearch({ adapters: [fakeSite], getPlans: () => bnplPlans(vdb) }), zp: { configured: false },
     config: { cookieSecure: false, publicUrl: 'http://x', freeMode: true }, logoDir, logos: { snapppay: '/logos/snapppay.png' },
-    verify: async (offer) => { seen.push(offer.link); return { ok: true, price: 900, priceChecked: true, installments: [] }; },
+    verify: async (offer) => { seen.push(offer.link); return { ok: true, price: 900, priceChecked: true, installments: [], debug: { gateways: ['x'] } }; },
   });
   await new Promise((r) => app.listen(0, r));
   const url = `http://127.0.0.1:${app.address().port}`;
@@ -128,6 +128,7 @@ test('verify only fetches links this server signed; logos are served sandboxed',
       { link: 'http://169.254.169.254/latest/meta-data', sig: r.sig },
     ] }, sid)).json();
     assert.deepEqual(out.map((o) => o.ok), [true, false]);
+    assert.equal(out[0].debug, undefined, 'diagnostics are for admins only');
     assert.deepEqual(seen, [r.link], 'the unsigned link was never fetched');
     assert.equal((await post('/api/verify', { items: Array(11).fill({}) }, sid)).status, 400);
 

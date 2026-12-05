@@ -8,7 +8,7 @@ import { openDb } from '../src/db.js';
 import { extendUser, confirmPayment } from '../src/subs.js';
 import { hashPassword, verifyPassword } from '../src/auth.js';
 import { strings } from '../src/adapters/util.js';
-import { resolveRedirect } from '../src/http.js';
+import { resolveRedirect, pageRedirect } from '../src/http.js';
 
 // The real seeds: tests run against what users will see.
 const PLANS = openDb(':memory:').prepare('SELECT * FROM bnpl_plans WHERE enabled = 1').all();
@@ -43,7 +43,7 @@ test('original / fake / guarantee / installment detection', () => {
 
 test('installment math: exact numbers, only for plans the seller accepts', () => {
   const all = Object.fromEntries(installmentPlans(10_000_001, PLANS, []).map((r) => [r.id, r]));
-  assert.deepEqual(Object.keys(all).sort(), ['azkivam-12', 'digipay-4', 'lendo', 'snapppay-4', 'tara-2', 'torobpay-4'], 'digipay-12 is off by default');
+  assert.deepEqual(Object.keys(all).sort(), ['azkivam-12', 'azkivam-18', 'digipay-4', 'lendo', 'snapppay-4', 'tara-2', 'torobpay-4'], 'digipay-12 is off by default');
   assert.deepEqual([all['snapppay-4'].total, all['snapppay-4'].per, all['snapppay-4'].extra, all['snapppay-4'].extraPct], [10_000_001, 2_500_001, 0, 0]);
   assert.deepEqual([all['tara-2'].per, all['tara-2'].firstAtCheckout], [5_000_001, false]);
   assert.deepEqual([all['digipay-4'].total, all.lendo.total], [null, null]);
@@ -145,4 +145,14 @@ test('aggregator redirects resolve to the shop, never to another aggregator page
   assert.equal(await resolveRedirect('https://torob.com/r/1', isTorob, fake), 'https://shop.ir/p/9');
   assert.equal(await resolveRedirect('https://torob.com/x', isTorob, fake), null, 'no Location: give up');
   assert.equal(await resolveRedirect('https://torob.com/r/1', isTorob, async () => ({ headers: new Headers({ location: 'javascript:alert(1)' }) })), null);
+});
+
+test('aggregator pages that redirect in HTML instead of HTTP', async () => {
+  assert.equal(pageRedirect('<meta http-equiv="refresh" content="0; url=https://shop.ir/p/1?a=1&amp;b=2">'), 'https://shop.ir/p/1?a=1&b=2');
+  assert.equal(pageRedirect('<meta content="0;URL=https://shop.ir/x" http-equiv="Refresh">'), 'https://shop.ir/x');
+  assert.equal(pageRedirect('<script>window.location.href = "https:\\/\\/shop.ir\\/y";</script>'), 'https://shop.ir/y');
+  assert.equal(pageRedirect('<script>location.replace(\'https://shop.ir/z\')</script>'), 'https://shop.ir/z');
+  assert.equal(pageRedirect('<html>nothing</html>'), null);
+  const page = async () => ({ ok: true, headers: new Headers({ 'content-type': 'text/html' }), text: async () => '<meta http-equiv="refresh" content="0;url=https://shop.ir/p/7">' });
+  assert.equal(await resolveRedirect('https://torob.com/r/1', (h) => h.endsWith('torob.com'), page), 'https://shop.ir/p/7');
 });

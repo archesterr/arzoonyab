@@ -66,21 +66,62 @@ export function stock(availability) {
 }
 
 // Checks one offer on the shop's own page and recomputes everything that depends on the price.
-export function createVerifier({ getPlans, isAggregator, fetchFn = fetchPublic, resolveFn = resolveRedirect }) {
+// WooCommerce gateway ids carry the provider name (snapppay, WC_Gateway_Digipay, torobpay, azkivam ...).
+const GATEWAYS = {
+  snapppay: /snapp/i,
+  digipay: /digi_?pay|mydigipay/i,
+  torobpay: /torob/i,
+  tara: /tara/i,
+  azkivam: /azki/i,
+  lendo: /lendo/i,
+};
+export const gatewayProviders = (ids) => PROVIDERS.filter((k) => ids.some((g) => GATEWAYS[k].test(g)));
+
+const looksLikeWordPress = (html) => /wp-content|wp-json|woocommerce/i.test(html);
+
+// Checks one offer on the shop's own page and recomputes everything that depends on the price.
+// `debug` says where each fact came from; the server only passes it on to admins.
+export function createVerifier({ getPlans, isAggregator, fetchFn = fetchPublic, resolveFn = resolveRedirect, gatewayTtlMs = 12 * 3600_000 }) {
+  // Gateways a shop enables change rarely (unlike prices), so they're cached per shop.
+  const gatewayCache = new Map();
+
+  // The gateways a WooCommerce shop has switched on, from its public Store API cart (read-only, no login).
+  async function wooGateways(origin, signal) {
+    const hit = gatewayCache.get(origin);
+    if (hit && Date.now() - hit.at < gatewayTtlMs) return hit.ids;
+    let ids = null;
+    try {
+      const r = await fetchFn(`${origin}/wp-json/wc/store/v1/cart`, { signal, accept: 'application/json', max: 500_000 });
+      const j = JSON.parse(r.body.toString('utf8'));
+      if (Array.isArray(j.payment_methods)) ids = j.payment_methods.map(String);
+    } catch { /* not WooCommerce, or the Store API is off */ }
+    gatewayCache.set(origin, { at: Date.now(), ids });
+    return ids;
+  }
+
   return async function verify({ link, price: listed, listPrice, accepted = [] }, signal) {
     let url = link;
     if (link.startsWith('/go?u=')) {
-      url = await resolveFn(new URL(link, 'http://x').searchParams.get('u'), isAggregator);
-      if (!url) return { ok: false };
+      url = await resolveFn(new URL(link, 'http://x').searchParams.get('u'), isAggregator).catch(() => null);
+      if (!url) return { ok: false, reason: 'resolve' };
     }
-    const page = await fetchFn(url, { signal, accept: 'text/html' });
+    let page;
+    try {
+      page = await fetchFn(url, { signal, accept: 'text/html' });
+    } catch (e) {
+      return { ok: false, reason: `fetch: ${e.name === 'TimeoutError' ? 'timeout' : e.message}`, url };
+    }
     const html = page.body.toString('utf8');
     const data = productData(html);
     let price = toToman(data?.price, data?.currency, listed);
     // a price far from the listing is another variant or a parse miss, not this offer: don't trust it
     if (price && listed && (price > listed * 3 || price < listed / 3)) price = null;
     const shipping = data?.shipping ? toToman(data.shipping.value, data.shipping.currency, null) : null;
-    const providers = [...new Set([...accepted.filter((p) => PROVIDERS.includes(p)), ...pageProviders(html)])];
+    const gateways = looksLikeWordPress(html) ? await wooGateways(new URL(page.url).origin, signal) : null;
+    const fromListing = accepted.filter((p) => PROVIDERS.includes(p));
+    const fromPage = pageProviders(html);
+    const fromCheckout = gateways ? gatewayProviders(gateways) : [];
+    const providers = [...new Set([...fromCheckout, ...fromPage, ...fromListing])];
     const base = price ?? listed;
     return {
       ok: true,
@@ -93,6 +134,7 @@ export function createVerifier({ getPlans, isAggregator, fetchFn = fetchPublic, 
       discountPct: listPrice > base ? Math.round(((listPrice - base) / listPrice) * 100) : null,
       providers,
       installments: shopPlans(base, getPlans(), providers),
+      debug: { price: data ? `${data.price} ${data.currency || '?'}` : 'no product data', gateways, fromCheckout, fromPage, fromListing },
     };
   };
 }

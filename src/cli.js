@@ -3,6 +3,7 @@ import { config } from './config.js';
 import { openDb, audit } from './db.js';
 import { extendUser, setExpiry, setBanned } from './subs.js';
 import { wooShop, validDomain } from './adapters/woocommerce.js';
+import { createVerifier } from './verify.js';
 
 const db = openDb(config.dbPath);
 const [cmd, ...args] = process.argv.slice(2);
@@ -27,6 +28,15 @@ const commands = {
   },
   bnpl: () => console.table(db.prepare('SELECT * FROM bnpl_plans').all()),
   shops: () => console.table(db.prepare('SELECT * FROM shops').all()),
+  // inspect <shop or torob url> [listing price in toman]: runs the same shop-page check users get, with its reasons
+  inspect: async ([url, price]) => {
+    if (!/^https?:\/\//.test(url ?? '')) die('usage: inspect <url> [price_toman]');
+    const isTorob = (h) => h === 'torob.com' || h.endsWith('.torob.com');
+    const verify = createVerifier({ getPlans: () => db.prepare('SELECT * FROM bnpl_plans WHERE enabled = 1').all(), isAggregator: isTorob });
+    const link = isTorob(new URL(url).hostname) ? `/go?u=${encodeURIComponent(url)}` : url;
+    const v = await verify({ link, price: Number(price) || null }, AbortSignal.timeout(20000));
+    console.dir({ ...v, installments: v.installments?.map((p) => `${p.label}: ${p.installments} x ${p.per} (total ${p.total})`) }, { depth: 4 });
+  },
   // shop-add <domain> <label>: only added if the shop really answers the WooCommerce Store API
   'shop-add': async ([domain, ...label]) => {
     domain = String(domain ?? '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');

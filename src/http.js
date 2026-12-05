@@ -31,13 +31,23 @@ export function getJson(url, signal, headers = {}) {
   });
 }
 
+// A redirect written into the page itself: <meta http-equiv="refresh" content="0;url=..."> or location.href/replace(...).
+export function pageRedirect(html) {
+  const meta = html.match(/<meta[^>]+http-equiv=["']?refresh["']?[^>]*content=["'][^"']*?url=([^"'>\s]+)/i)
+    ?? html.match(/<meta[^>]+content=["'][^"']*?url=([^"'>\s]+)["'][^>]*http-equiv=["']?refresh/i);
+  const js = html.match(/(?:window\.|document\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']|location\.(?:replace|assign)\(\s*["']([^"']+)["']/);
+  const raw = meta?.[1] ?? js?.[1] ?? js?.[2];
+  return raw ? raw.replace(/&amp;/g, '&').replace(/\\\//g, '/') : null;
+}
+
 // Aggregator links (e.g. Torob) bounce through their own redirect pages. Follow hops only while they stay on
 // those hosts and return the first URL outside them: the shop's own page. null when it can't be resolved.
 export async function resolveRedirect(url, isHop, fetchFn = fetch) {
   let u = new URL(url);
   for (let i = 0; i < 4 && isHop(u.hostname); i++) {
     const res = await fetchFn(u.href, { redirect: 'manual', headers: { 'user-agent': UA }, signal: AbortSignal.timeout(5000) });
-    const loc = res.headers.get('location');
+    let loc = res.headers.get('location');
+    if (!loc && res.ok && /html/i.test(res.headers.get('content-type') ?? '')) loc = pageRedirect((await res.text()).slice(0, 500_000));
     if (!loc) return null;
     u = new URL(loc, u);
   }

@@ -85,6 +85,7 @@ export function openDb(path) {
   seed.run('torobpay-4', 'torobpay', 'ترب‌پی ۴ قسطه', 4, 'fee', 0, 0, 1, null, 1);
   seed.run('tara-2', 'tara', 'تارا ۲ قسطه', 2, 'fee', 0, 0, 0, 'قسط اول یک ماه بعد از خرید', 1);
   seed.run('azkivam-12', 'azkivam', 'ازکی‌وام ۱۲ ماهه', 12, 'apr', 22, 26, 0, 'سود ۲۲ تا ۲۶٪ بسته به طرح', 1);
+  seed.run('azkivam-18', 'azkivam', 'ازکی‌وام ۱۸ ماهه', 18, 'apr', 22, 26, 0, 'سود ۲۲ تا ۲۶٪ بسته به طرح', 1);
   // fees not published as a fixed table: hidden until the operator enters real terms
   seed.run('digipay-4', 'digipay', 'دیجی‌پی ۴ قسطه', 4, 'fee', null, null, 1, null, 1);
   seed.run('digipay-12', 'digipay', 'دیجی‌پی ۱۲ ماهه', 12, 'apr', 23, 23, 0, null, 0); // + an upfront fee scaled to the loan
