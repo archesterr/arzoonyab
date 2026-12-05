@@ -9,6 +9,7 @@ import { extendUser, setExpiry, setBanned, startPayment, confirmPayment } from '
 import { createSearch } from './search.js';
 import { zarinpal } from './zarinpal.js';
 import { adapters } from './adapters/index.js';
+import { wooShops } from './adapters/woocommerce.js';
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const TYPES = {
@@ -190,7 +191,7 @@ export function bnplTerms(db) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const config = defaultConfig;
   const db = openDb(config.dbPath);
-  const search = createSearch({ adapters, getTerms: () => bnplTerms(db), timeoutMs: config.searchTimeoutMs });
+  const search = createSearch({ adapters: () => [...adapters, ...wooShops(db)], getTerms: () => bnplTerms(db), timeoutMs: config.searchTimeoutMs });
   const server = createApp({ db, search, zp: zarinpal(config.zarinpal), config });
   server.listen(config.port, () => console.log(`listening on :${config.port}`));
   const stop = () => server.close(() => { db.close(); process.exit(0); });

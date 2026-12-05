@@ -2,6 +2,7 @@
 import { config } from './config.js';
 import { openDb, audit } from './db.js';
 import { extendUser, setExpiry, setBanned } from './subs.js';
+import { wooShop, validDomain } from './adapters/woocommerce.js';
 
 const db = openDb(config.dbPath);
 const [cmd, ...args] = process.argv.slice(2);
@@ -25,6 +26,20 @@ const commands = {
     else db.prepare('UPDATE plans SET title = ?, days = ?, price_toman = ?, active = ? WHERE id = ?').run(title, +days, +price, +active, +id);
   },
   bnpl: () => console.table(db.prepare('SELECT * FROM bnpl').all()),
+  shops: () => console.table(db.prepare('SELECT * FROM shops').all()),
+  // shop-add <domain> <label>: only added if the shop really answers the WooCommerce Store API
+  'shop-add': async ([domain, ...label]) => {
+    domain = String(domain ?? '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (!validDomain(domain) || !label.length) die('usage: shop-add <domain> <label>');
+    try {
+      const items = await wooShop({ domain, label: label.join(' ') }).search('', AbortSignal.timeout(15000));
+      console.log(`ok: ${domain} answered with ${items.length} products, e.g.`, items[0]?.title ?? '-', items[0]?.price ?? '');
+    } catch (e) {
+      die(`${domain} does not answer the WooCommerce Store API (${e.message}); not added`);
+    }
+    db.prepare('INSERT OR REPLACE INTO shops(domain, label, enabled) VALUES (?,?,1)').run(domain, label.join(' '));
+  },
+  'shop-rm': ([domain]) => console.log(db.prepare('DELETE FROM shops WHERE domain = ?').run(domain).changes ? 'removed' : 'not found'),
   // consistent online copy, safe while the app is running (no sqlite3 binary in the image)
   backup: ([path = `/data/backup-${new Date().toISOString().slice(0, 10)}.db`]) => {
     db.exec(`VACUUM INTO '${path.replaceAll("'", "''")}'`);
@@ -36,5 +51,5 @@ const commands = {
 };
 
 if (!commands[cmd]) die(`commands: ${Object.keys(commands).join(', ')}`);
-commands[cmd](args);
+await commands[cmd](args);
 db.close();

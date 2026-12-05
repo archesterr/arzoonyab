@@ -126,8 +126,13 @@ const linkOut = (href, text) => el('a', { href, target: '_blank', rel: 'noopener
 
 function renderResults(data) {
   const out = $('#search-out');
+  const down = data.sites.filter((s) => !s.ok);
+  // a chip per site stops being readable once many WooCommerce shops are added
   const sites = el('ul', { class: 'sites', 'aria-label': 'وضعیت سایت‌ها' },
-    data.sites.map((s) => el('li', { class: s.ok ? '' : 'down' }, s.ok ? `${s.label} ${fa(s.count)}` : `${s.label} جواب نداد`)));
+    data.sites.length <= 6
+      ? data.sites.map((s) => el('li', { class: s.ok ? '' : 'down' }, s.ok ? `${s.label} ${fa(s.count)}` : `${s.label} جواب نداد`))
+      : [el('li', {}, `${fa(data.sites.length - down.length)} از ${fa(data.sites.length)} سایت جواب داد`),
+         down.length > 0 && el('li', { class: 'down' }, `جواب نداد: ${down.map((s) => s.label).join('، ')}`)]);
   if (!data.results.length) {
     return out.replaceChildren(el('div', { class: 'empty' },
       el('strong', {}, 'چیزی پیدا نشد'),

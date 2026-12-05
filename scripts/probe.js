@@ -1,7 +1,12 @@
 // Run on the Iran server: shows raw upstream JSON next to what each adapter parsed from it,
 // so field-name drift is a one-line fix in src/adapters/*.js.
 //   npm run probe -- "swatch moonswatch"
-import { adapters } from '../src/adapters/index.js';
+import { adapters as builtIn } from '../src/adapters/index.js';
+import { wooShops } from '../src/adapters/woocommerce.js';
+import { openDb } from '../src/db.js';
+import { config } from '../src/config.js';
+
+const adapters = [...builtIn, ...wooShops(openDb(config.dbPath))];
 
 const q = process.argv.slice(2).join(' ') || 'iphone 13';
 const realFetch = globalThis.fetch;

@@ -57,6 +57,21 @@ The **کاربران** tab lets you add or remove days, expire or ban users. Sam
 | `plan-set <id\|new> <title> <days> <price_toman> [active]` | subscription plans |
 | `bnpl-set <provider> <label> <installments\|-> <fee_pct\|-> [first_at_checkout]` | installment terms |
 | `backup [path]` | consistent copy of the database, safe while running |
+| `shops`, `shop-add <domain> <label>`, `shop-rm <domain>` | extra WooCommerce shops (see below) |
+
+## More shops (WooCommerce)
+
+Most small Iranian online shops run WordPress + WooCommerce, which has a public product search API.
+Add any of them without code changes; the next search includes it:
+
+```sh
+docker compose exec app /nodejs/bin/node --disable-warning=ExperimentalWarning src/cli.js shop-add example-shop.ir "فروشگاه نمونه"
+```
+
+`shop-add` first calls `https://<domain>/wp-json/wc/store/v1/products` and refuses the shop if that
+API doesn't answer (not WooCommerce, API disabled, or behind a firewall). Prices are converted from
+IRR, IRT, IRHT and IRHR to toman. To check whether a site is WooCommerce before adding it, open
+`https://<domain>/wp-json/wc/store/v1/products?per_page=1` in a browser: a JSON list means yes.
 
 Only SnappPay's 4-installment, no-fee plan is preset. DigiPay, Tara, Azkivam and Lendo fees differ by
 merchant and plan, so they start as unknown and the app says "check the seller's site" instead of

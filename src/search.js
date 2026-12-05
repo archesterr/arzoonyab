@@ -2,6 +2,7 @@ import { norm, tokens, parseShipping } from './text.js';
 import { authenticity, guarantee, bnplProviders } from './classify.js';
 import { installmentPlans } from './installments.js';
 
+// adapters: an array, or a function returning one (so shops added at runtime join the next search).
 // Adapter contract: { id, label, search(query, signal) -> Promise<Item[]> }
 // Item: { title, seller, price (toman), link, text?, match?, authText?, shipping?, guaranteed?, bnpl?: string[] }
 //   text: extra seller text scanned for shipping/guarantee/installments; match: text used for the model check;
@@ -14,12 +15,13 @@ export function createSearch({ adapters, getTerms, timeoutMs = 7000 }) {
     // Own timer instead of AbortSignal.timeout(): that one is unref'd and may never fire on an idle loop.
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(new DOMException('search deadline', 'TimeoutError')), timeoutMs);
-    const settled = await Promise.allSettled(adapters.map((a) => a.search(query, ac.signal)));
+    const list = typeof adapters === 'function' ? adapters() : adapters;
+    const settled = await Promise.allSettled(list.map((a) => a.search(query, ac.signal)));
     clearTimeout(timer);
     const sites = [];
     const items = [];
     settled.forEach((r, i) => {
-      const { id, label } = adapters[i];
+      const { id, label } = list[i];
       if (r.status === 'fulfilled') {
         sites.push({ id, label, ok: true, count: r.value.length });
         for (const it of r.value) items.push({ ...it, site: id, siteLabel: label });

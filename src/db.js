@@ -49,6 +49,12 @@ CREATE TABLE IF NOT EXISTS audit(
   at INTEGER NOT NULL
 );
 -- Installment providers. NULL installments/fee_pct = unknown terms: shown as available, no math.
+-- Extra WooCommerce shops searched through the generic Store API adapter.
+CREATE TABLE IF NOT EXISTS shops(
+  domain TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS bnpl(
   provider TEXT PRIMARY KEY,
   label TEXT NOT NULL,
