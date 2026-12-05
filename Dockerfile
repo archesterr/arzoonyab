@@ -2,7 +2,7 @@
 # Runtime is distroless: Node only, no shell, no package manager, non-root (uid 65532).
 # gcr.io / docker.io can be filtered from Iran: point both FROM lines at your registry mirror if needed.
 
-FROM busybox:1.37 AS prep
+FROM busybox:1.38 AS prep
 # distroless has no shell to mkdir/chown, so the data dir is prepared here
 RUN mkdir -p /out/data && chown 65532:65532 /out/data
 
