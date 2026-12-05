@@ -294,15 +294,16 @@ const pct = (n) => `${fa(n)}٪`;
 const range = (a, b, f) => (b != null && b !== a ? `${f(a)} تا ${f(b)}` : f(a));
 
 // Shown when the seller is confirmed to accept a provider. Full numbers only for plans whose every term is known.
+const chips = (providers) => el('span', { class: 'pchips' }, providers.map((p) => el('span', { class: 'pchip' }, badge(p), NAME[p] ?? p)));
 function installments(r) {
-  const marks = el('span', { class: 'marks' }, r.providers.map(badge));
-  const names = r.providers.map((p) => NAME[p] ?? p).join('، ');
-  if (!r.installments.length) return el('div', { class: 'inst plain' }, el('div', { class: 'row-line' }, marks, el('span', {}, `خرید قسطی با ${names}`)));
+  if (!r.installments.length) return el('div', { class: 'inst plain' }, el('div', { class: 'row-line' }, el('span', {}, 'خرید قسطی با'), chips(r.providers)));
   const best = [...r.installments].sort((a, b) => a.extra - b.extra)[0];
   const line = best.extra === 0 && !best.extraMax
     ? `قسطی بدون افزایش قیمت با ${best.label}`
     : `قسطی از ${fa(best.extra)} تومان بیشتر (${pct(best.extraPct)}) با ${best.label}`;
-  return el('details', { class: 'inst' }, el('summary', {}, marks, el('span', {}, line)), el('ul', {}, r.installments.map(plan)));
+  return el('details', { class: 'inst' },
+    el('summary', {}, el('span', { class: 'sum' }, el('b', {}, line), chips(r.providers))),
+    el('ul', {}, r.installments.map(plan)));
 }
 
 function plan(p) {

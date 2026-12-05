@@ -58,6 +58,7 @@ The **کاربران** tab lets you add or remove days, expire or ban users. Sam
 | `bnpl`, `bnpl-set`, `bnpl-note`, `bnpl-on`, `bnpl-off` | installment plans (see below) |
 | `backup [path]` | consistent copy of the database, safe while running |
 | `inspect <shop or torob url> [price]` | run the shop-page check on one link and print where each fact came from |
+| `diagnose <name> [model]` | raw data from every source for one search, plus the shop check on the first offers |
 | `shops`, `shop-add <domain> <label>`, `shop-rm <domain>` | extra WooCommerce shops (see below) |
 
 ## More shops (WooCommerce)

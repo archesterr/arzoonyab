@@ -40,6 +40,15 @@ export function pageRedirect(html) {
   return raw ? raw.replace(/&amp;/g, '&').replace(/\\\//g, '/') : null;
 }
 
+// First http(s) URL in a JSON answer that points outside the aggregator: the shop's own page.
+export function externalUrl(json, isHop) {
+  if (typeof json === 'string') {
+    try { const u = new URL(json); return /^https?:$/.test(u.protocol) && !isHop(u.hostname) ? u.href : null; } catch { return null; }
+  }
+  if (json && typeof json === 'object') for (const v of Object.values(json)) { const found = externalUrl(v, isHop); if (found) return found; }
+  return null;
+}
+
 // Aggregator links (e.g. Torob) bounce through their own redirect pages. Follow hops only while they stay on
 // those hosts and return the first URL outside them: the shop's own page. null when it can't be resolved.
 export async function resolveRedirect(url, isHop, fetchFn = fetch) {
@@ -47,7 +56,9 @@ export async function resolveRedirect(url, isHop, fetchFn = fetch) {
   for (let i = 0; i < 4 && isHop(u.hostname); i++) {
     const res = await fetchFn(u.href, { redirect: 'manual', headers: { 'user-agent': UA }, signal: AbortSignal.timeout(5000) });
     let loc = res.headers.get('location');
-    if (!loc && res.ok && /html/i.test(res.headers.get('content-type') ?? '')) loc = pageRedirect((await res.text()).slice(0, 500_000));
+    const type = res.ok && !loc ? res.headers.get('content-type') ?? '' : '';
+    if (/html/i.test(type)) loc = pageRedirect((await res.text()).slice(0, 500_000));
+    else if (/json/i.test(type)) loc = externalUrl(await res.json().catch(() => null), isHop);
     if (!loc) return null;
     u = new URL(loc, u);
   }

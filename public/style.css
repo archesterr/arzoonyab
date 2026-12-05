@@ -227,9 +227,11 @@ button.more { width: 100%; margin-top: .8rem; min-height: 46px; }
 .inst summary::-webkit-details-marker { display: none; }
 .inst summary::after { content: ""; width: 8px; height: 8px; margin-inline: auto .2rem; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .15s; }
 .inst[open] summary::after { transform: rotate(-135deg); }
-.inst .marks { display: flex; flex-shrink: 0; }
-.inst.plain .row-line { display: flex; align-items: center; gap: .6rem; padding: .55rem 0 .1rem; font-size: .9rem; font-weight: 700; }
-.inst .marks { gap: 4px; }
+.inst.plain .row-line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .55rem 0 .1rem; font-size: .9rem; }
+.inst .sum { display: grid; gap: .4rem; }
+.pchips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.pchip { display: inline-flex; align-items: center; gap: .35rem; padding: 2px .6rem 2px 3px; border: 1px solid var(--line); border-radius: 999px; font-size: .8rem; font-weight: 400; background: var(--surface); }
+.pchip .bp { width: 20px; height: 20px; font-size: .58rem; }
 .inst .hint { margin: .5rem 0; color: var(--muted); font-size: .84rem; }
 .inst ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
 .inst li { padding: .5rem .75rem; font-size: .88rem; line-height: 1.75; border: 1px solid var(--line); border-radius: 10px; }

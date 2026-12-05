@@ -4,12 +4,16 @@ import { openDb, audit } from './db.js';
 import { extendUser, setExpiry, setBanned } from './subs.js';
 import { wooShop, validDomain } from './adapters/woocommerce.js';
 import { createVerifier } from './verify.js';
+import { adapters } from './adapters/index.js';
+import { wooShops } from './adapters/woocommerce.js';
 
 const db = openDb(config.dbPath);
 const [cmd, ...args] = process.argv.slice(2);
 const userId = (phone) => db.prepare('SELECT id FROM users WHERE phone = ?').get(phone)?.id ?? die(`no user ${phone}`);
 const num = (v) => (v === '-' || v == null ? null : Number(v));
 function die(msg) { console.error(msg); process.exit(1); }
+const isTorob = (h) => h === 'torob.com' || h.endsWith('.torob.com');
+const plansNow = () => db.prepare('SELECT * FROM bnpl_plans WHERE enabled = 1').all();
 const fmt = (ms) => (ms ? new Date(ms).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' }) : '-');
 
 const commands = {
@@ -28,11 +32,38 @@ const commands = {
   },
   bnpl: () => console.table(db.prepare('SELECT * FROM bnpl_plans').all()),
   shops: () => console.table(db.prepare('SELECT * FROM shops').all()),
+  // diagnose <name> [model]: raw data from every source plus the shop check on the first offers; paste the output for debugging
+  diagnose: async ([name, ...model]) => {
+    const q = `${name ?? ''} ${model.join(' ')}`.trim();
+    if (!q) die('usage: diagnose <name> [model]');
+    const verify = createVerifier({ getPlans: plansNow, isAggregator: isTorob });
+    const samples = [];
+    for (const a of [...adapters, ...wooShops(db)]) {
+      try {
+        const items = await a.search(q, AbortSignal.timeout(20000));
+        console.log(`\n== ${a.id}: ${items.length} items`);
+        if (items[0]) console.log(JSON.stringify({ ...items[0], raw: undefined, text: items[0].text?.slice(0, 200) }), '\nraw:', JSON.stringify(items[0].raw ?? null).slice(0, 2000));
+        samples.push(...items.slice(0, 2));
+      } catch (e) {
+        console.log(`\n== ${a.id}: FAILED ${e.message}`);
+      }
+    }
+    for (const it of samples) {
+      console.log(`\n-- ${it.seller ?? '?'}: ${it.link}`);
+      if (isTorob(new URL(it.link).hostname)) {
+        const r = await fetch(it.link, { redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) }).catch((e) => ({ error: e.message }));
+        const body = r.text ? (await r.text()).replace(/\s+/g, ' ').slice(0, 400) : '';
+        console.log('   torob answers:', JSON.stringify({ status: r.status, error: r.error, type: r.headers?.get('content-type'), location: r.headers?.get('location'), body }));
+      }
+      const link = isTorob(new URL(it.link).hostname) ? `/go?u=${encodeURIComponent(it.link)}` : it.link;
+      const v = await verify({ link, price: it.price }, AbortSignal.timeout(20000)).catch((e) => ({ ok: false, reason: e.message }));
+      console.log('   check:', JSON.stringify({ ok: v.ok, reason: v.reason, url: v.url, price: v.price, priceChecked: v.priceChecked, providers: v.providers, debug: v.debug }));
+    }
+  },
   // inspect <shop or torob url> [listing price in toman]: runs the same shop-page check users get, with its reasons
   inspect: async ([url, price]) => {
     if (!/^https?:\/\//.test(url ?? '')) die('usage: inspect <url> [price_toman]');
-    const isTorob = (h) => h === 'torob.com' || h.endsWith('.torob.com');
-    const verify = createVerifier({ getPlans: () => db.prepare('SELECT * FROM bnpl_plans WHERE enabled = 1').all(), isAggregator: isTorob });
+    const verify = createVerifier({ getPlans: plansNow, isAggregator: isTorob });
     const link = isTorob(new URL(url).hostname) ? `/go?u=${encodeURIComponent(url)}` : url;
     const v = await verify({ link, price: Number(price) || null }, AbortSignal.timeout(20000));
     console.dir({ ...v, installments: v.installments?.map((p) => `${p.label}: ${p.installments} x ${p.per} (total ${p.total})`) }, { depth: 4 });

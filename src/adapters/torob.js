@@ -28,6 +28,7 @@ export const torob = {
             listPrice: parsePrice(pick(o, 'price_before_discount', 'old_price', 'original_price')),
             link: absUrl(pick(o, 'page_url', 'more_info_url', 'url'), 'https://torob.com'),
             text: strings(o),
+            raw: o, // for `cli.js diagnose` only; shape() never copies it to users
           });
         }
         if (offers.length) return;

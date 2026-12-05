@@ -8,7 +8,7 @@ import { openDb } from '../src/db.js';
 import { extendUser, confirmPayment } from '../src/subs.js';
 import { hashPassword, verifyPassword } from '../src/auth.js';
 import { strings } from '../src/adapters/util.js';
-import { resolveRedirect, pageRedirect } from '../src/http.js';
+import { resolveRedirect, pageRedirect, externalUrl } from '../src/http.js';
 
 // The real seeds: tests run against what users will see.
 const PLANS = openDb(':memory:').prepare('SELECT * FROM bnpl_plans WHERE enabled = 1').all();
@@ -155,4 +155,12 @@ test('aggregator pages that redirect in HTML instead of HTTP', async () => {
   assert.equal(pageRedirect('<html>nothing</html>'), null);
   const page = async () => ({ ok: true, headers: new Headers({ 'content-type': 'text/html' }), text: async () => '<meta http-equiv="refresh" content="0;url=https://shop.ir/p/7">' });
   assert.equal(await resolveRedirect('https://torob.com/r/1', (h) => h.endsWith('torob.com'), page), 'https://shop.ir/p/7');
+});
+
+test('aggregator APIs that answer with JSON carrying the shop URL', async () => {
+  const isTorob = (h) => h.endsWith('torob.com');
+  assert.equal(externalUrl({ data: { logo: 'https://torob.com/x.png', redirect: { url: 'https://shop.ir/p/5' } } }, isTorob), 'https://shop.ir/p/5');
+  assert.equal(externalUrl({ a: 'javascript:alert(1)', b: 'not a url' }, isTorob), null);
+  const api = async () => ({ ok: true, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ url: 'https://shop.ir/p/6' }) });
+  assert.equal(await resolveRedirect('https://api.torob.com/v4/redirect/?x=1', isTorob, api), 'https://shop.ir/p/6');
 });
