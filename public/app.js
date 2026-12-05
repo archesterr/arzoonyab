@@ -144,7 +144,7 @@ const SORTS = {
 };
 
 function visible() {
-  const list = view.data.results.filter((r) => !r.out && (view.pay !== 'installment' || r.installments.length));
+  const list = view.data.results.filter((r) => !r.out && (view.pay !== 'installment' || r.providers.length));
   // replicas aren't the same product: always after genuine offers, whatever the sort
   const fake = (r) => r.authenticity === 'fake';
   return list.sort((a, b) => fake(a) - fake(b) || SORTS[view.sort].cmp(a, b));
@@ -218,7 +218,7 @@ async function checkShown() {
   const batches = [];
   for (let i = 0; i < todo.length; i += 10) batches.push(todo.slice(i, i + 10));
   await Promise.all(batches.map(async (batch) => {
-    const items = batch.map((r) => ({ link: r.link, sig: r.sig, price: r.price, listPrice: r.listPrice, accepted: [...new Set(r.installments.map((p) => p.provider))] }));
+    const items = batch.map((r) => ({ link: r.link, sig: r.sig, price: r.price, listPrice: r.listPrice, accepted: r.providers }));
     const res = await api('/api/verify', { items }).catch(() => []);
     batch.forEach((r, i) => applyCheck(r, res[i]));
     done += batch.length;
@@ -239,6 +239,7 @@ function applyCheck(r, v) {
   r.total = r.price + (r.shipping ?? 0);
   r.listPrice = v.listPrice;
   r.discountPct = v.discountPct;
+  r.providers = v.providers;
   r.installments = v.installments;
 }
 
@@ -262,36 +263,36 @@ function offer(r) {
       el('b', {}, fa(r.price)),
       el('small', {}, 'تومان'),
       linkOut(r.link, 'خرید', 'btn')),
-    view.pay !== 'once' && r.installments.length > 0 && installments(r),
+    view.pay !== 'once' && r.providers.length > 0 && installments(r),
   );
 }
 
 // Provider mark: the provider's own icon (downloaded from its site), a coloured letter until it arrives.
 const MARK = { snapppay: 'S', digipay: 'D', tara: 'T', torobpay: 'TP', azkivam: 'A', lendo: 'L' };
-function badge(p) {
-  const logo = view?.data.logos?.[p.provider];
-  return el('span', { class: `bp bp-${p.provider}${logo ? ' logo' : ''}`, 'aria-hidden': 'true' },
-    logo ? el('img', { src: logo, alt: '', width: 24, height: 24 }) : MARK[p.provider] ?? p.label[0]);
+const NAME = { snapppay: 'اسنپ‌پی', digipay: 'دیجی‌پی', tara: 'تارا', torobpay: 'ترب‌پی', azkivam: 'ازکی‌وام', lendo: 'لندو' };
+function badge(provider) {
+  const logo = view?.data.logos?.[provider];
+  return el('span', { class: `bp bp-${provider}${logo ? ' logo' : ''}`, title: NAME[provider] ?? provider },
+    logo ? el('img', { src: logo, alt: NAME[provider] ?? provider, width: 24, height: 24 }) : MARK[provider] ?? provider[0]);
 }
 const pct = (n) => `${fa(n)}٪`;
 const range = (a, b, f) => (b != null && b !== a ? `${f(a)} تا ${f(b)}` : f(a));
 
-// Only plans this seller accepts and whose every number is known reach here (server-side shopPlans).
+// Shown when the seller is confirmed to accept a provider. Full numbers only for plans whose every term is known.
 function installments(r) {
+  const marks = el('span', { class: 'marks' }, r.providers.map(badge));
+  const names = r.providers.map((p) => NAME[p] ?? p).join('، ');
+  if (!r.installments.length) return el('div', { class: 'inst plain' }, el('div', { class: 'row-line' }, marks, el('span', {}, `خرید قسطی با ${names}`)));
   const best = [...r.installments].sort((a, b) => a.extra - b.extra)[0];
   const line = best.extra === 0 && !best.extraMax
     ? `قسطی بدون افزایش قیمت با ${best.label}`
     : `قسطی از ${fa(best.extra)} تومان بیشتر (${pct(best.extraPct)}) با ${best.label}`;
-  return el('details', { class: 'inst' },
-    el('summary', {},
-      el('span', { class: 'marks' }, r.installments.filter((p, i, a) => a.findIndex((q) => q.provider === p.provider) === i).map(badge)),
-      el('span', {}, line)),
-    el('ul', {}, r.installments.map(plan)));
+  return el('details', { class: 'inst' }, el('summary', {}, marks, el('span', {}, line)), el('ul', {}, r.installments.map(plan)));
 }
 
 function plan(p) {
   return el('li', {},
-    el('div', { class: 'head' }, badge(p), el('b', {}, p.label)),
+    el('div', { class: 'head' }, badge(p.provider), el('b', {}, p.label)),
     el('div', {}, `${fa(p.installments)} قسط ${range(p.per, p.perMax, fa)} تومانی`, p.firstAtCheckout ? '، قسط اول موقع خرید' : ''),
     el('div', {}, p.extra === 0 && !p.extraMax
       ? el('span', { class: 'same' }, 'بدون افزایش قیمت')

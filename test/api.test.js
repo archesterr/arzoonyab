@@ -56,6 +56,7 @@ test('register, subscription gate, admin extend, search', async () => {
   assert.equal(data.results[0].installments[0].provider, 'snapppay', 'the plan the seller accepts is first');
   assert.equal(data.results[0].installments[0].per, 250);
   assert.deepEqual(data.results[0].installments.map((p) => p.id), ['snapppay-4'], 'only plans this seller accepts');
+  assert.deepEqual(data.results[0].providers, ['snapppay'], 'accepted providers travel with the offer for their icons');
   assert.match(data.results[0].sig, /^[\w-]{22}$/);
   assert.equal(data.sites, undefined, 'users never see which sites we searched');
   assert.equal(data.results[0].siteLabel, undefined);
@@ -133,6 +134,7 @@ test('verify only fetches links this server signed; logos are served sandboxed',
     const logo = await fetch(url + '/logos/snapppay.png');
     assert.equal(logo.headers.get('content-type'), 'image/png');
     assert.match(logo.headers.get('content-security-policy'), /sandbox/);
+    assert.match(logo.headers.get('content-security-policy'), /img-src data:/, 'SVG icons with embedded data: images must render');
     assert.equal((await fetch(url + '/logos/..%2f..%2fetc%2fpasswd')).status, 404);
   } finally {
     app.close();

@@ -91,6 +91,7 @@ export function createVerifier({ getPlans, isAggregator, fetchFn = fetchPublic, 
       shipping,
       listPrice: listPrice > base ? listPrice : null,
       discountPct: listPrice > base ? Math.round(((listPrice - base) / listPrice) * 100) : null,
+      providers,
       installments: shopPlans(base, getPlans(), providers),
     };
   };

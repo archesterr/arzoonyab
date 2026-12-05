@@ -220,7 +220,7 @@ export function createApp({ db, search, zp, config, logos = {}, logoDir = null, 
     if (!body) throw new HttpError(404, 'not found');
     res.writeHead(200, {
       'content-type': TYPES[extname(name)], 'cache-control': 'public, max-age=86400',
-      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      'content-security-policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox", // many SVG icons embed a data: image
     });
     res.end(body);
   }

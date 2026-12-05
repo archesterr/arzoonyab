@@ -41,11 +41,13 @@ test('logos are downloaded once, skipping non-images', async () => {
     'https://a.ir/bad.png': '<html>404</html>',
     'https://b.ir/': '<html>no icons</html>',
     'https://b.ir/favicon.ico': '<html>not found</html>',
+    // c's homepage blocks us, but its standard icon path works
+    'https://c.ir/favicon.ico': Buffer.from([0, 0, 1, 0, 1, 0]),
   };
   let calls = 0;
   const fake = async (url) => { calls++; if (!(url in files)) throw new Error('404'); return { url, body: Buffer.from(files[url]) }; };
-  assert.deepEqual(await fetchLogos(dir, { a: 'https://a.ir/', b: 'https://b.ir/' }, fake), { a: '/logos/a.png' });
-  assert.deepEqual(readdirSync(dir), ['a.png']);
+  assert.deepEqual(await fetchLogos(dir, { a: 'https://a.ir/', b: 'https://b.ir/', c: 'https://c.ir/' }, fake), { a: '/logos/a.png', c: '/logos/c.ico' });
+  assert.deepEqual(readdirSync(dir).sort(), ['a.png', 'c.ico']);
   const before = calls;
   await fetchLogos(dir, { a: 'https://a.ir/' }, fake);
   assert.equal(calls, before, 'cached logos are not fetched again');

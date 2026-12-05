@@ -77,6 +77,7 @@ export function shape(items, { model, original, guaranteed, payment }, plans) {
       authenticity: authenticity(it.title + ' ' + (it.authText ?? '')),
       guaranteed: it.guaranteed ?? guarantee(text),
       sellerInstallments: accepted.length > 0 || mentionsInstallments(text),
+      providers: accepted,
       installments: shopPlans(it.price, plans, accepted),
     });
   }

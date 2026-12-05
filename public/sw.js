@@ -1,5 +1,5 @@
 // App shell offline; prices (/api) always from the network, never cached.
-const CACHE = 'shell-v6'; // bump on every deploy that changes these files
+const CACHE = 'shell-v7'; // bump on every deploy that changes these files
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (e) => {

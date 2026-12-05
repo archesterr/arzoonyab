@@ -56,19 +56,22 @@ export async function fetchLogos(dir, sites = PROVIDER_SITES, fetchFn = fetchPub
   mkdirSync(dir, { recursive: true });
   const have = listLogos(dir);
   await Promise.all(Object.entries(sites).filter(([id]) => !have[id]).map(async ([id, site]) => {
-    try {
-      const page = await fetchFn(site, { signal: AbortSignal.timeout(10_000), accept: 'text/html' });
-      for (const url of iconLinks(page.body.toString('utf8'), page.url)) {
+    const why = [];
+    for (const base of [site, site.replace('://', '://www.')]) {
+      // a homepage that blocks or fails still usually serves the standard icon paths
+      const page = await fetchFn(base, { signal: AbortSignal.timeout(10_000), accept: 'text/html' }).catch((e) => { why.push(`${base}: ${e.message}`); return null; });
+      const candidates = page ? iconLinks(page.body.toString('utf8'), page.url) : [];
+      candidates.push(new URL('/apple-touch-icon.png', base).href, new URL('/favicon.ico', base).href);
+      for (const url of [...new Set(candidates)]) {
         const img = await fetchFn(url, { signal: AbortSignal.timeout(10_000), max: 300_000, accept: 'image/*' }).catch(() => null);
         const ext = img && imageExt(img.body);
         if (!ext) continue;
         writeFileSync(join(dir, `${id}.${ext}`), img.body);
         return;
       }
-      console.warn(`logo: no usable icon on ${site}`);
-    } catch (e) {
-      console.warn(`logo: ${id} failed (${e.message})`);
+      why.push(`${base}: no usable icon`);
     }
+    console.warn(`logo: ${id} not found (${why.join('; ')})`);
   }));
   return listLogos(dir);
 }
