@@ -4,7 +4,7 @@ import { installmentPlans } from './installments.js';
 
 // adapters: an array, or a function returning one (so shops added at runtime join the next search).
 // Adapter contract: { id, label, search(query, signal) -> Promise<Item[]> }
-// Item: { title, seller, price (toman), link, text?, match?, authText?, shipping?, guaranteed?, bnpl?: string[] }
+// Item: { title, seller, price (toman), listPrice? (toman, before discount), link, text?, match?, authText?, shipping?, guaranteed?, bnpl?: string[] }
 //   text: extra seller text scanned for shipping/guarantee/installments; match: text used for the model check;
 //   authText: extra text for original/fake (kept narrow on purpose: seller boilerplate says "اصل" everywhere).
 export function createSearch({ adapters, getPlans, timeoutMs = 7000 }) {
@@ -69,6 +69,9 @@ export function shape(items, { model, original, guaranteed, payment }, plans) {
       seller: it.seller ? persian(it.seller) : null,
       link: it.link,
       price: it.price,
+      // discount only when the shop's own "before" price is higher; anything else is noise or a parse error
+      listPrice: it.listPrice > it.price ? it.listPrice : null,
+      discountPct: it.listPrice > it.price ? Math.round(((it.listPrice - it.price) / it.listPrice) * 100) : null,
       shipping,
       total: it.price + (shipping ?? 0),
       authenticity: authenticity(it.title + ' ' + (it.authText ?? '')),

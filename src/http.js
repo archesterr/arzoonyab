@@ -27,3 +27,16 @@ export function getJson(url, signal, headers = {}) {
     return res.json();
   });
 }
+
+// Aggregator links (e.g. Torob) bounce through their own redirect pages. Follow hops only while they stay on
+// those hosts and return the first URL outside them: the shop's own page. null when it can't be resolved.
+export async function resolveRedirect(url, isHop, fetchFn = fetch) {
+  let u = new URL(url);
+  for (let i = 0; i < 4 && isHop(u.hostname); i++) {
+    const res = await fetchFn(u.href, { redirect: 'manual', headers: { 'user-agent': UA }, signal: AbortSignal.timeout(5000) });
+    const loc = res.headers.get('location');
+    if (!loc) return null;
+    u = new URL(loc, u);
+  }
+  return isHop(u.hostname) || !/^https?:$/.test(u.protocol) ? null : u.href;
+}

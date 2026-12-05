@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { readdirSync } from 'node:fs';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { config as defaultConfig } from './config.js';
@@ -10,6 +11,7 @@ import { createSearch } from './search.js';
 import { zarinpal } from './zarinpal.js';
 import { adapters } from './adapters/index.js';
 import { wooShops } from './adapters/woocommerce.js';
+import { resolveRedirect } from './http.js';
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const TYPES = {
@@ -49,7 +51,18 @@ async function readJson(req) {
 
 const cookie = (req, name) => (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(name + '='))?.slice(name.length + 1);
 
-export function createApp({ db, search, zp, config }) {
+const isTorob = (host) => host === 'torob.com' || host.endsWith('.torob.com');
+
+// Provider logos the operator dropped into public/bnpl/ (<provider>.svg|png|webp); read once at boot.
+export function findLogos(dir = join(PUBLIC, 'bnpl')) {
+  try {
+    return Object.fromEntries(readdirSync(dir).filter((f) => /^[a-z0-9-]+\.(svg|png|webp)$/.test(f)).map((f) => [f.replace(/\.\w+$/, ''), `/bnpl/${f}`]));
+  } catch {
+    return {};
+  }
+}
+
+export function createApp({ db, search, zp, config, logos = {} }) {
   const loginLimit = rateLimiter(10, 10 * 60_000);
   const searchLimit = rateLimiter(20, 60_000);
   const ipOf = (req) => (config.trustProxy && String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) || req.socket.remoteAddress;
@@ -132,7 +145,24 @@ export function createApp({ db, search, zp, config }) {
       const model = (p.get('model') ?? '').trim().slice(0, 80);
       if ((name + model).length < 2) throw new HttpError(400, 'نام یا مدل کالا را وارد کنید');
       const payment = ['any', 'once', 'installment'].includes(p.get('payment')) ? p.get('payment') : 'any';
-      send(res, 200, await search({ name, model, original: p.get('original') === '1', guaranteed: p.get('guaranteed') === '1', payment }));
+      const data = await search({ name, model, original: p.get('original') === '1', guaranteed: p.get('guaranteed') === '1', payment });
+      const admin = user.role === 'admin';
+      for (const r of data.results) {
+        // users see shops, not the sites we gathered them from; aggregator links go through /go to the shop itself
+        if (isTorob(new URL(r.link).hostname)) r.link = `/go?u=${encodeURIComponent(r.link)}`;
+        if (!admin) { delete r.site; delete r.siteLabel; }
+      }
+      send(res, 200, { ...data, sites: admin ? data.sites : undefined, logos });
+    },
+
+    // Resolves a Torob offer to the shop's own page at click time (lazy: one request per click, not per result).
+    'GET /go': async (req, res, url) => {
+      requireUser(req);
+      let target;
+      try { target = new URL(url.searchParams.get('u')); } catch { throw new HttpError(400, 'bad link'); }
+      if (target.protocol !== 'https:' || !isTorob(target.hostname)) throw new HttpError(400, 'bad link'); // not an open redirect
+      const shop = await resolveRedirect(target.href, isTorob).catch(() => null);
+      send(res, 302, '', { location: shop ?? target.href });
     },
 
     'GET /api/admin/users': (req, res, url) => {
@@ -192,7 +222,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const config = defaultConfig;
   const db = openDb(config.dbPath);
   const search = createSearch({ adapters: () => [...adapters, ...wooShops(db)], getPlans: () => bnplPlans(db), timeoutMs: config.searchTimeoutMs });
-  const server = createApp({ db, search, zp: zarinpal(config.zarinpal), config });
+  const server = createApp({ db, search, zp: zarinpal(config.zarinpal), config, logos: findLogos() });
   server.listen(config.port, () => console.log(`listening on :${config.port}`));
   const stop = () => server.close(() => { db.close(); process.exit(0); });
   process.on('SIGTERM', stop);

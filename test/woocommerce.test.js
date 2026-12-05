@@ -34,12 +34,14 @@ test('adapter parses the Store API and skips unavailable products', async () => 
     asked = url;
     return Response.json([
       { name: 'ساعت سواچ MoonSwatch', permalink: 'https://shop.ir/p/1', is_in_stock: true, is_purchasable: true, short_description: '<p>ارسال رایگان</p>', prices: { price: '389000000', currency_code: 'IRR', currency_minor_unit: 0 } },
+      { name: 'تخفیف‌دار', permalink: 'https://shop.ir/p/3', prices: { price: '9000', regular_price: '10000', currency_code: 'IRT' } },
       { name: 'ناموجود', permalink: 'https://shop.ir/p/2', is_in_stock: false, prices: { price: '1', currency_code: 'IRT' } },
     ]);
   };
   const items = await wooShop({ domain: 'shop.ir', label: 'شاپ' }).search('moon swatch', AbortSignal.timeout(1000));
   assert.equal(asked, 'https://shop.ir/wp-json/wc/store/v1/products?search=moon%20swatch&per_page=20');
-  assert.deepEqual(items, [{ title: 'ساعت سواچ MoonSwatch', seller: 'شاپ', price: 38_900_000, link: 'https://shop.ir/p/1', text: 'ارسال رایگان' }]);
+  assert.equal(items.pop().listPrice, 10_000, 'regular_price is the before-discount price');
+  assert.deepEqual(items, [{ title: 'ساعت سواچ MoonSwatch', seller: 'شاپ', price: 38_900_000, listPrice: null, link: 'https://shop.ir/p/1', text: 'ارسال رایگان' }]);
 
   globalThis.fetch = async () => Response.json({ code: 'rest_no_route' });
   await assert.rejects(wooShop({ domain: 'shop.ir', label: 'x' }).search('a', AbortSignal.timeout(1000)), /Store API/);

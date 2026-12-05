@@ -15,6 +15,7 @@ export const digikala = {
         match: `${p.title_fa ?? ''} ${p.title_en ?? ''}`,
         seller: v.seller?.title ?? 'دیجی‌کالا',
         price: rial ? Math.round(rial / 10) : null, // Digikala API prices are in rial
+        listPrice: v.price?.rrp_price ? Math.round(v.price.rrp_price / 10) : null,
         link: p.url?.uri ? `https://www.digikala.com${p.url.uri}` : null,
         text: strings({ warranty, ship: v.shipment_methods }),
         authText: warranty,

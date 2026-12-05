@@ -54,21 +54,14 @@
 
     <!-- search -->
     <section id="view-search" hidden>
-      <form id="search-form" class="card search" role="search">
-        <div class="fields">
-          <label class="field">چی می‌خوای بخری؟<input name="name" placeholder="ساعت سواچ" maxlength="80" autocomplete="off" enterkeyhint="next"></label>
-          <label class="field">مدل<input name="model" placeholder="MoonSwatch" maxlength="80" autocomplete="off" dir="auto" enterkeyhint="search"></label>
-        </div>
-        <div class="chips" role="group" aria-label="فیلترها">
-          <label class="chip"><input type="checkbox" name="original" value="1"><span>فقط اصل</span></label>
-          <label class="chip"><input type="checkbox" name="guaranteed" value="1"><span>گارانتی‌دار</span></label>
-          <div class="segmented small" role="radiogroup" aria-label="نوع خرید">
-            <label><input type="radio" name="payment" value="any" checked><span>همه</span></label>
-            <label><input type="radio" name="payment" value="once"><span>نقدی</span></label>
-            <label><input type="radio" name="payment" value="installment"><span>قسطی</span></label>
-          </div>
-        </div>
-        <button type="submit" class="primary">بگرد</button>
+      <form id="search-form" class="searchbar" role="search">
+        <label class="sf"><span>چی می‌خوای بخری؟</span>
+          <input name="name" placeholder="مثلاً دسته پلی‌استیشن ۵" maxlength="80" autocomplete="off" enterkeyhint="next"></label>
+        <label class="sf"><span>برند یا مدل</span>
+          <input name="model" placeholder="مثلاً سونی" maxlength="80" autocomplete="off" dir="auto" enterkeyhint="search"></label>
+        <button type="submit" class="primary go">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>بگرد</span>
+        </button>
       </form>
       <div id="search-out" aria-live="polite"></div>
     </section>

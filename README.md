@@ -73,6 +73,13 @@ API doesn't answer (not WooCommerce, API disabled, or behind a firewall). Prices
 IRR, IRT, IRHT and IRHR to toman. To check whether a site is WooCommerce before adding it, open
 `https://<domain>/wp-json/wc/store/v1/products?per_page=1` in a browser: a JSON list means yes.
 
+### Provider logos
+
+Put official logo files in `public/bnpl/` named after the provider: `snapppay.svg`, `digipay.svg`,
+`tara.svg`, `torobpay.svg`, `azkivam.svg`, `lendo.svg` (`.png`/`.webp` also work). They're picked up at
+startup; without a file the app shows a coloured letter. Get the files from each provider's
+merchant/press kit so you're using them as they allow.
+
 ### Installment plans
 
 Every result lists every enabled plan, with the price change in toman and percent. Plans the seller is

@@ -12,11 +12,13 @@ export const basalam = {
     const d = await getJson(`https://search.basalam.com/ai-engine/api/v2.0/product/search?productAds=false&q=${encodeURIComponent(q)}&from=0&size=24`, signal);
     return (d.products ?? []).filter((p) => p.isAvailable !== false).map((p) => {
       const raw = parsePrice(pick(p, 'price', 'primaryPrice'));
+      const before = parsePrice(p.primaryPrice);
       const vendor = p.vendor ?? {};
       return {
         title: p.name,
         seller: vendor.name ?? null,
         price: raw ? Math.round(raw / RIAL_TO_TOMAN) : null,
+        listPrice: before ? Math.round(before / RIAL_TO_TOMAN) : null,
         link: vendor.identifier ? `https://basalam.com/${vendor.identifier}/product/${p.id}` : `https://basalam.com/p/${p.id}`,
         text: strings({ n: p.name, s: p.shipping, t: p.tags }),
       };

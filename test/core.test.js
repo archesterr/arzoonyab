@@ -8,6 +8,7 @@ import { openDb } from '../src/db.js';
 import { extendUser, confirmPayment } from '../src/subs.js';
 import { hashPassword, verifyPassword } from '../src/auth.js';
 import { strings } from '../src/adapters/util.js';
+import { resolveRedirect } from '../src/http.js';
 
 // The real seeds: tests run against what users will see.
 const PLANS = openDb(':memory:').prepare('SELECT * FROM bnpl_plans WHERE enabled = 1').all();
@@ -126,4 +127,23 @@ test('subscription extend + payment callback is idempotent', async () => {
   db.prepare('INSERT INTO payments(user_id, plan_id, amount_toman, days, authority, created_at) VALUES (?,?,?,?,?,?)').run(uid, 1, 99000, 30, 'A2', Date.now());
   assert.equal(await confirmPayment(db, zp, { authority: 'A2', status: 'NOK' }), 'failed');
   assert.equal(await confirmPayment(db, zp, { authority: 'nope', status: 'OK' }), 'notfound');
+});
+
+test('discount only from a real before-price', () => {
+  const items = [
+    { title: 'x m', price: 900, listPrice: 1000, link: 'https://a/1' },
+    { title: 'x m', price: 900, listPrice: 800, link: 'https://a/2' },
+    { title: 'x m', price: 900, link: 'https://a/3' },
+  ];
+  const r = shape(items, { model: 'm' }, PLANS).results;
+  assert.deepEqual(r.map((x) => [x.listPrice, x.discountPct]), [[1000, 10], [null, null], [null, null]]);
+});
+
+test('aggregator redirects resolve to the shop, never to another aggregator page', async () => {
+  const isTorob = (h) => h.endsWith('torob.com');
+  const hops = { 'https://torob.com/r/1': '/r/2', 'https://torob.com/r/2': 'https://shop.ir/p/9', 'https://torob.com/x': null };
+  const fake = async (u) => ({ headers: new Headers(hops[u] ? { location: hops[u] } : {}) });
+  assert.equal(await resolveRedirect('https://torob.com/r/1', isTorob, fake), 'https://shop.ir/p/9');
+  assert.equal(await resolveRedirect('https://torob.com/x', isTorob, fake), null, 'no Location: give up');
+  assert.equal(await resolveRedirect('https://torob.com/r/1', isTorob, async () => ({ headers: new Headers({ location: 'javascript:alert(1)' }) })), null);
 });

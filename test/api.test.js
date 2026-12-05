@@ -5,7 +5,10 @@ import { createApp, bnplPlans } from '../src/server.js';
 import { createSearch } from '../src/search.js';
 
 let server, base, db;
-const fakeSite = { id: 'fake', label: 'Fake', search: async () => [{ title: 'Swatch Moonswatch', seller: 'S', price: 1000, link: 'https://s/1', text: 'اسنپ پی' }] };
+const fakeSite = { id: 'fake', label: 'Fake', search: async () => [
+  { title: 'Swatch Moonswatch', seller: 'S', price: 1000, link: 'https://s/1', text: 'اسنپ پی' },
+  { title: 'Swatch Moonswatch', seller: 'T', price: 2000, link: 'https://torob.com/p/abc/' },
+] };
 
 before(async () => {
   db = openDb(':memory:');
@@ -53,6 +56,12 @@ test('register, subscription gate, admin extend, search', async () => {
   assert.equal(data.results[0].installments[0].provider, 'snapppay', 'the plan the seller accepts is first');
   assert.equal(data.results[0].installments[0].per, 250);
   assert.ok(data.results[0].installments.length >= 7, 'every provider is listed');
+  assert.equal(data.sites, undefined, 'users never see which sites we searched');
+  assert.equal(data.results[0].siteLabel, undefined);
+  const all = await (await call('/api/search?name=swatch&model=moonswatch', { sid })).json();
+  assert.equal(all.results[1].link, '/go?u=' + encodeURIComponent('https://torob.com/p/abc/'), 'aggregator links go via /go');
+  assert.equal((await call('/go?u=' + encodeURIComponent('https://evil.example/x'), { sid })).status, 400, '/go is not an open redirect');
+  assert.equal((await call('/go?u=' + encodeURIComponent('https://torob.com/p/abc/'))).status, 401, '/go needs a login');
 
   // admin expires and bans: sessions die immediately
   await call('/api/admin/user', { sid: adminSid, body: { id: users[0].id, expireNow: true } });

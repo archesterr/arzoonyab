@@ -95,85 +95,139 @@ $('#logout').addEventListener('click', async () => {
 
 /* search */
 const searchForm = $('#search-form');
+const PAGE = 20;
+const EXAMPLES = [['دسته پلی‌استیشن ۵', 'سونی'], ['گوشی آیفون ۱۵', '128'], ['ساعت سواچ', 'MoonSwatch']];
+let view = null; // { data, sort, pay, shown }
+
 field(searchForm, 'name').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !field(searchForm, 'model').value) { e.preventDefault(); field(searchForm, 'model').focus(); }
 });
+
+function idle() {
+  $('#search-out').replaceChildren(el('div', { class: 'start' },
+    el('p', {}, 'اسم کالا را بنویس؛ قیمت همه فروشگاه‌ها، تخفیف‌ها و هزینه خرید قسطی را کنار هم می‌بینی.'),
+    el('div', { class: 'examples' }, 'مثلاً:', EXAMPLES.map(([n, m]) => el('button', {
+      type: 'button', class: 'ex',
+      onclick: () => { field(searchForm, 'name').value = n; field(searchForm, 'model').value = m; searchForm.requestSubmit(); },
+    }, `${n} ${m}`)))));
+}
+
 searchForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = new FormData(searchForm);
-  const q = new URLSearchParams({ name: f.get('name').trim(), model: f.get('model').trim(), payment: f.get('payment') });
-  if (f.get('original')) q.set('original', '1');
-  if (f.get('guaranteed')) q.set('guaranteed', '1');
+  const q = new URLSearchParams({ name: f.get('name').trim(), model: f.get('model').trim() });
   const out = $('#search-out');
   const btn = $('button[type=submit]', searchForm);
   btn.disabled = true;
-  btn.textContent = 'در حال گشتن…';
   document.activeElement?.blur(); // closes the phone keyboard so results are visible
-  out.replaceChildren(el('div', { class: 'skeleton', 'aria-label': 'در حال جستجو' }, el('div', { class: 'card' }), el('div', { class: 'card' }), el('div', { class: 'card' })));
+  out.replaceChildren(el('div', { class: 'skeleton', 'aria-label': 'در حال گشتن فروشگاه‌ها' },
+    el('div', { class: 'sk-bar' }), el('div', { class: 'card' }), el('div', { class: 'card' }), el('div', { class: 'card' })));
   try {
-    renderResults(await api(`/api/search?${q}`));
+    view = { data: await api(`/api/search?${q}`), sort: 'cheap', pay: 'any', shown: PAGE };
+    draw();
   } catch (err) {
     out.replaceChildren(el('div', { class: 'empty' }, el('strong', {}, err.message),
       err.status === 402 && el('a', { href: '#account' }, 'خرید اشتراک')));
   } finally {
     btn.disabled = false;
-    btn.textContent = 'بگرد';
   }
 });
 
-const AUTH = { original: ['اصل', ''], fake: ['کپی / غیراصل', 'bad'], unknown: ['اصالت نامشخص', 'plain'] };
-const shipText = (s) => (s == null ? 'ارسال: نامشخص' : s === 0 ? 'ارسال رایگان' : `ارسال ${fa(s)}`);
-const linkOut = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
+const shipText = (s) => (s === 0 ? 'ارسال رایگان' : s > 0 ? `ارسال ${fa(s)}` : null);
+const linkOut = (href, text, cls) => el('a', { href, target: '_blank', rel: 'noopener noreferrer', class: cls }, text);
 
-function renderResults(data) {
+// Sorting and the cash/installment filter run here, on results already fetched: instant, no new search.
+const SORTS = {
+  cheap: { label: 'ارزان‌ترین', cmp: (a, b) => a.total - b.total },
+  discount: { label: 'بیشترین تخفیف', cmp: (a, b) => (b.discountPct ?? -1) - (a.discountPct ?? -1) || a.total - b.total },
+  expensive: { label: 'گران‌ترین', cmp: (a, b) => b.total - a.total },
+};
+
+function visible() {
+  const list = view.data.results.filter((r) => view.pay !== 'installment' || r.sellerInstallments);
+  // replicas aren't the same product: always after genuine offers, whatever the sort
+  const fake = (r) => r.authenticity === 'fake';
+  return list.sort((a, b) => fake(a) - fake(b) || SORTS[view.sort].cmp(a, b));
+}
+
+function draw() {
   const out = $('#search-out');
-  const down = data.sites.filter((s) => !s.ok);
-  // a chip per site stops being readable once many WooCommerce shops are added
-  const sites = el('ul', { class: 'sites', 'aria-label': 'وضعیت سایت‌ها' },
-    data.sites.length <= 6
-      ? data.sites.map((s) => el('li', { class: s.ok ? '' : 'down' }, s.ok ? `${s.label} ${fa(s.count)}` : `${s.label} جواب نداد`))
-      : [el('li', {}, `${fa(data.sites.length - down.length)} از ${fa(data.sites.length)} سایت جواب داد`),
-         down.length > 0 && el('li', { class: 'down' }, `جواب نداد: ${down.map((s) => s.label).join('، ')}`)]);
+  const { data } = view;
+  const down = (data.sites ?? []).filter((s) => !s.ok); // sites only reach admins
+  const time = new Date(data.fetchedAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+  const list = visible();
+
   if (!data.results.length) {
     return out.replaceChildren(el('div', { class: 'empty' },
       el('strong', {}, 'چیزی پیدا نشد'),
-      'مدل را کوتاه‌تر بنویس (مثلاً فقط MoonSwatch) یا فیلترها را بردار.'), sites);
+      'برند یا مدل را کوتاه‌تر بنویس، مثلاً فقط «سونی».',
+      down.length > 0 && el('small', {}, `(برای مدیر) جواب نداد: ${down.map((s) => s.label).join('، ')}`)));
   }
-  const best = data.results.find((r) => r.best);
-  const time = new Date(data.fetchedAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
-  out.replaceChildren(
-    el('div', { class: 'card best' },
-      el('div', { class: 'label' }, 'ارزون‌ترین خرید نقدی (کالای غیرکپی)'),
-      el('div', { class: 'amount' }, el('span', {}, fa(best.total)), el('small', {}, 'تومان')),
-      el('div', { class: 'meta' },
-        el('span', {}, `${best.seller ?? best.siteLabel}، ${shipText(best.shipping)}`),
-        linkOut(best.link, 'خرید از این فروشنده'))),
-    sites,
-    el('ol', { class: 'offers', 'aria-label': `${fa(data.results.length)} پیشنهاد، قیمت‌های ساعت ${time}` }, data.results.map(offer)),
-  );
+
+  const stores = new Set(list.map((r) => r.seller)).size;
+  const real = list.some((r) => r.authenticity !== 'fake') ? list.filter((r) => r.authenticity !== 'fake') : list;
+  const totals = real.map((r) => r.total);
+  const maxDiscount = Math.max(0, ...real.map((r) => r.discountPct ?? 0));
+  const value = { // amounts in toman; the unit is left out so the value fits a phone-width tab
+    cheap: real.length ? fa(Math.min(...totals)) : '—',
+    discount: maxDiscount ? `تا ${fa(maxDiscount)}٪` : 'تخفیفی نیست',
+    expensive: real.length ? fa(Math.max(...totals)) : '—',
+  };
+  const tab = (key) => el('button', {
+    type: 'button', class: 'sort', 'aria-pressed': String(view.sort === key),
+    onclick: () => { view.sort = key; view.shown = PAGE; draw(); },
+  }, el('span', {}, SORTS[key].label), el('b', {}, value[key]));
+  const pay = (key, label) => el('label', {},
+    el('input', { type: 'radio', name: 'pay', value: key, checked: view.pay === key, onchange: () => { view.pay = key; view.shown = PAGE; draw(); } }),
+    el('span', {}, label));
+
+  out.replaceChildren(...[
+    el('div', { class: 'sortbar', role: 'group', 'aria-label': 'مرتب‌سازی' }, tab('cheap'), tab('discount'), tab('expensive')),
+    el('div', { class: 'toolbar' },
+      el('p', { class: 'meta' },
+        `${fa(list.length)} پیشنهاد از ${fa(stores)} فروشگاه، قیمت‌های ساعت ${time}`,
+        down.length > 0 && el('span', { class: 'down' }, ` (برای مدیر: ${down.map((s) => s.label).join('، ')} جواب نداد)`)),
+      el('div', { class: 'segmented small', role: 'radiogroup', 'aria-label': 'نوع خرید' },
+        pay('any', 'همه'), pay('once', 'نقدی'), pay('installment', 'قسطی'))),
+    list.length
+      ? el('ol', { class: 'offers' }, list.slice(0, view.shown).map(offer))
+      : el('div', { class: 'empty' }, el('strong', {}, 'هیچ فروشنده‌ای اعلام نکرده قسطی می‌فروشد'), 'برای دیدن همه، «همه» را بزن.'),
+    list.length > view.shown && el('button', {
+      type: 'button', class: 'ghost more', onclick: () => { view.shown += PAGE; draw(); },
+    }, `${fa(Math.min(PAGE, list.length - view.shown))} پیشنهاد دیگر (${fa(list.length - view.shown)} مانده)`),
+  ].filter(Boolean)); // replaceChildren would print a literal "false" for skipped items
 }
 
 function offer(r) {
-  const [authLabel, authClass] = AUTH[r.authenticity];
-  return el('li', { class: 'card offer' },
-    el('div', { class: 'where' }, r.seller ? `${r.seller} در ${r.siteLabel}` : r.siteLabel),
-    el('h3', {}, r.title),
-    el('div', { class: 'price' }, el('b', {}, fa(r.price)), el('small', {}, 'تومان')),
-    el('div', { class: 'tags' },
-      el('span', { class: `tag ${authClass}` }, authLabel),
-      r.guaranteed === true && el('span', { class: 'tag' }, 'گارانتی دارد'),
-      r.guaranteed === false && el('span', { class: 'tag bad' }, 'بدون گارانتی'),
-      r.sellerInstallments && el('span', { class: 'tag' }, 'قسطی می‌فروشد')),
-    r.installments.length > 0 && installments(r),
-    el('div', { class: 'foot' },
-      el('small', { class: 'where' }, shipText(r.shipping), r.shipping > 0 ? `، جمع ${fa(r.total)}` : ''),
-      linkOut(r.link, 'دیدن در فروشگاه')),
+  const ship = shipText(r.shipping);
+  return el('li', { class: `offer${r.best && view.sort === 'cheap' ? ' best' : ''}` },
+    el('div', { class: 'body' },
+      el('div', { class: 'where' }, el('b', {}, r.seller ?? 'فروشگاه')),
+      el('h3', {}, linkOut(r.link, r.title)),
+      el('div', { class: 'tags' },
+        r.discountPct > 0 && el('span', { class: 'tag off' }, `${fa(r.discountPct)}٪ تخفیف`),
+        r.best && el('span', { class: 'tag gold' }, 'کمترین قیمت'),
+        r.authenticity === 'original' && el('span', { class: 'tag' }, 'اصل'),
+        r.authenticity === 'fake' && el('span', { class: 'tag bad' }, 'کپی / غیراصل'),
+        r.guaranteed === true && el('span', { class: 'tag' }, 'گارانتی دارد'),
+        r.guaranteed === false && el('span', { class: 'tag bad' }, 'بدون گارانتی'),
+        ship && el('span', { class: 'tag plain' }, ship))),
+    el('div', { class: 'buy' },
+      r.listPrice && el('s', {}, fa(r.listPrice)),
+      el('b', {}, fa(r.price)),
+      el('small', {}, 'تومان'),
+      linkOut(r.link, 'خرید', 'btn')),
+    view.pay !== 'once' && r.installments.length > 0 && installments(r),
   );
 }
 
-// Small letter marks, not the providers' logos (those are their trademarks).
+// Provider mark: the official logo if the operator added public/bnpl/<provider>.svg, a coloured letter otherwise.
 const MARK = { snapppay: 'S', digipay: 'D', tara: 'T', torobpay: 'TP', azkivam: 'A', lendo: 'L' };
-const badge = (p) => el('span', { class: `bp bp-${p.provider}${p.accepted ? '' : ' dim'}`, 'aria-hidden': 'true' }, MARK[p.provider] ?? p.label[0]);
+function badge(p) {
+  const logo = view?.data.logos?.[p.provider];
+  return el('span', { class: `bp bp-${p.provider}${logo ? ' logo' : ''}${p.accepted ? '' : ' dim'}`, 'aria-hidden': 'true' },
+    logo ? el('img', { src: logo, alt: '', width: 26, height: 26 }) : MARK[p.provider] ?? p.label[0]);
+}
 const pct = (n) => `${fa(n)}٪`;
 
 // One line that answers "does the price change if I pay in installments, and by how much?"
@@ -293,5 +347,6 @@ function userCard(u) {
 /* boot */
 window.addEventListener('hashchange', route);
 me = await api('/api/me').catch(() => null);
+idle();
 route();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');

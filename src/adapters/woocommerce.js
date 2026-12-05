@@ -36,6 +36,7 @@ export function wooShop({ domain, label }) {
         title: decode(p.name),
         seller: label,
         price: toToman(p.prices),
+        listPrice: toToman({ ...p.prices, price: p.prices?.regular_price }),
         link: p.permalink,
         text: decode(p.short_description),
       }));

@@ -25,6 +25,7 @@ export const torob = {
             match: `${baseTitle} ${name}`,
             seller: pick(o, 'shop_name', 'shop_name2', 'shop_title') ?? o.shop?.name ?? null,
             price: parsePrice(pick(o, 'price')) ?? parsePrice(o.price_text),
+            listPrice: parsePrice(pick(o, 'price_before_discount', 'old_price', 'original_price')),
             link: absUrl(pick(o, 'page_url', 'more_info_url', 'url'), 'https://torob.com'),
             text: strings(o),
           });
