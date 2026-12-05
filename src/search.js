@@ -1,6 +1,6 @@
 import { norm, tokens, parseShipping, persian } from './text.js';
 import { authenticity, guarantee, bnplProviders, mentionsInstallments } from './classify.js';
-import { installmentPlans } from './installments.js';
+import { shopPlans } from './installments.js';
 
 // adapters: an array, or a function returning one (so shops added at runtime join the next search).
 // Adapter contract: { id, label, search(query, signal) -> Promise<Item[]> }
@@ -77,13 +77,13 @@ export function shape(items, { model, original, guaranteed, payment }, plans) {
       authenticity: authenticity(it.title + ' ' + (it.authText ?? '')),
       guaranteed: it.guaranteed ?? guarantee(text),
       sellerInstallments: accepted.length > 0 || mentionsInstallments(text),
-      installments: installmentPlans(it.price, plans, accepted),
+      installments: shopPlans(it.price, plans, accepted),
     });
   }
 
   if (original) results = results.filter((r) => r.authenticity !== 'fake');
   if (guaranteed) results = results.filter((r) => r.guaranteed === true);
-  if (payment === 'installment') results = results.filter((r) => r.sellerInstallments);
+  if (payment === 'installment') results = results.filter((r) => r.installments.length);
   if (payment === 'once') for (const r of results) r.installments = [];
   results.sort((a, b) => a.total - b.total);
 

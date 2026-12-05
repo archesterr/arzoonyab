@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { norm, parsePrice, parseShipping, persian } from '../src/text.js';
 import { authenticity, guarantee, bnplProviders, mentionsInstallments } from '../src/classify.js';
-import { installmentPlans } from '../src/installments.js';
+import { installmentPlans, shopPlans } from '../src/installments.js';
 import { createSearch, shape } from '../src/search.js';
 import { openDb } from '../src/db.js';
 import { extendUser, confirmPayment } from '../src/subs.js';
@@ -41,23 +41,22 @@ test('original / fake / guarantee / installment detection', () => {
   assert.equal(strings({ installment: false, a: ['x', { b: 'y' }] }), 'x y');
 });
 
-test('installment math: every provider listed, unknown fees never guessed', () => {
-  const rows = installmentPlans(10_000_001, PLANS, ['digipay']);
-  const by = Object.fromEntries(rows.map((r) => [r.id, r]));
-  assert.deepEqual(Object.keys(by).sort(), ['azkivam', 'digipay-12', 'digipay-4', 'lendo', 'snapppay-4', 'tara-2', 'torobpay']);
-  assert.deepEqual(rows.slice(0, 2).map((r) => r.provider), ['digipay', 'digipay'], 'plans the seller accepts come first');
-  assert.ok(rows.filter((r) => r.provider === 'digipay').every((r) => r.accepted));
-  assert.deepEqual([by['snapppay-4'].total, by['snapppay-4'].per, by['snapppay-4'].extra, by['snapppay-4'].extraPct], [10_000_001, 2_500_001, 0, 0]);
-  assert.deepEqual([by['tara-2'].per, by['tara-2'].firstAtCheckout], [5_000_001, false]);
-  assert.deepEqual([by['digipay-4'].total, by['digipay-4'].per, by['digipay-4'].extra], [null, null, null], 'fee quoted at checkout');
-  assert.deepEqual([by.torobpay.total, by.torobpay.per, by.torobpay.extra], [10_000_001, null, 0], '0% fee, installment count unknown');
-  // 23% a year over 12 months, amortized: about 12.5% more than cash
-  const loan = installmentPlans(12_000_000, PLANS).find((r) => r.id === 'digipay-12');
-  assert.ok(loan.extraPct > 12 && loan.extraPct < 13, String(loan.extraPct));
-  assert.equal(loan.per * 12 - loan.total < 12, true);
-  // APR math cross-check: 0% APR returns the price, flat fee adds exactly the percentage
+test('installment math: exact numbers, only for plans the seller accepts', () => {
+  const all = Object.fromEntries(installmentPlans(10_000_001, PLANS, []).map((r) => [r.id, r]));
+  assert.deepEqual(Object.keys(all).sort(), ['azkivam-12', 'digipay-4', 'lendo', 'snapppay-4', 'tara-2', 'torobpay-4'], 'digipay-12 is off by default');
+  assert.deepEqual([all['snapppay-4'].total, all['snapppay-4'].per, all['snapppay-4'].extra, all['snapppay-4'].extraPct], [10_000_001, 2_500_001, 0, 0]);
+  assert.deepEqual([all['tara-2'].per, all['tara-2'].firstAtCheckout], [5_000_001, false]);
+  assert.deepEqual([all['digipay-4'].total, all.lendo.total], [null, null]);
+  // 22–26% a year over 12 months, amortized
+  const az = installmentPlans(12_000_000, PLANS).find((r) => r.id === 'azkivam-12');
+  assert.ok(az.extraPct > 12 && az.extraPct < 13 && az.extraPctMax > 14 && az.extraPctMax < 15, `${az.extraPct}..${az.extraPctMax}`);
   assert.equal(installmentPlans(1_000_000, [{ id: 'z', provider: 'z', label: 'z', installments: 6, kind: 'apr', rate_min: 0 }])[0].total, 1_000_000);
   assert.equal(installmentPlans(1_000_000, [{ id: 'f', provider: 'f', label: 'f', installments: 4, kind: 'fee', rate_min: 5, rate_max: 8 }])[0].extraMax, 80_000);
+
+  // what buyers see: accepted by this seller and fully computable, nothing else
+  assert.deepEqual(shopPlans(10_000_001, PLANS, []), []);
+  assert.deepEqual(shopPlans(10_000_001, PLANS, ['digipay', 'lendo']), [], 'accepted but terms unknown: not shown');
+  assert.deepEqual(shopPlans(10_000_001, PLANS, ['tara', 'snapppay']).map((r) => r.id), ['snapppay-4', 'tara-2']);
 });
 
 test('display text is standard Persian', () => {

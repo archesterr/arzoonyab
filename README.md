@@ -73,23 +73,32 @@ API doesn't answer (not WooCommerce, API disabled, or behind a firewall). Prices
 IRR, IRT, IRHT and IRHR to toman. To check whether a site is WooCommerce before adding it, open
 `https://<domain>/wp-json/wc/store/v1/products?per_page=1` in a browser: a JSON list means yes.
 
-### Provider logos
+### Provider icons
 
-Put official logo files in `public/bnpl/` named after the provider: `snapppay.svg`, `digipay.svg`,
-`tara.svg`, `torobpay.svg`, `azkivam.svg`, `lendo.svg` (`.png`/`.webp` also work). They're picked up at
-startup; without a file the app shows a coloured letter. Get the files from each provider's
-merchant/press kit so you're using them as they allow.
+At startup the server downloads each provider's own icon from its official site (the icon the site declares
+in its `<head>`), caches it in the data volume (`/data/logos/`) and serves it from `/logos/` with a sandbox
+CSP. Missing ones are retried every 6 hours. To use a different file, put `<provider>.svg|png|webp` in
+`public/bnpl/`; it wins over the downloaded one.
+
+### Shop-page check
+
+Every offer on screen is checked on the shop's own product page (batches of 10, `POST /api/verify`):
+the price and stock from the page's schema.org/OpenGraph data, shipping when published, and which installment
+providers the page offers. Out-of-stock offers are removed, changed prices are updated, plans are recomputed on
+the checked price. The server only fetches links it signed in the search response, and never private or internal
+addresses (every redirect hop is re-checked).
 
 ### Installment plans
 
-Every result lists every enabled plan, with the price change in toman and percent. Plans the seller is
-confirmed to accept come first; the rest say "ask the seller". Two kinds of plan:
+An offer shows a plan only when the seller is confirmed to accept that provider (from the listing or the shop
+page) and every number of the plan is known. Nothing is shown as "unknown". Two kinds of plan:
 
 - `fee`: a flat markup on the price (SnappPay 4 installments: 0%)
-- `apr`: a yearly rate repaid as a loan (DigiPay 12 months: 23%); the total is the real amortized total
+- `apr`: a yearly rate repaid as a loan (Azkivam 12 months: 22–26%); the total is the real amortized total
 
-Seeded from public comparisons (Dec 2026). A rate left empty (`-`) means the provider quotes it at checkout,
-so the app shows "fee announced at payment" instead of guessing. Providers change terms; keep them current:
+Seeded from public sources (Dec 2026): SnappPay 4, TorobPay 4, Tara 2 (all 0%), Azkivam 12 months (22–26%).
+DigiPay and Lendo don't publish a fixed fee table, so their plans stay hidden until you enter real terms.
+Providers change terms; keep them current:
 
 ```sh
 arz bnpl                                                       # list

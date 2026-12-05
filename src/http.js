@@ -1,3 +1,6 @@
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const MAX_PER_HOST = 4; // politeness: across all users, never more than this many open requests per site
 const hosts = new Map();
@@ -39,4 +42,50 @@ export async function resolveRedirect(url, isHop, fetchFn = fetch) {
     u = new URL(loc, u);
   }
   return isHop(u.hostname) || !/^https?:$/.test(u.protocol) ? null : u.href;
+}
+
+// Upstream data (search results, shop pages) decides which URLs we fetch, so nothing inside our own network.
+export function privateIp(ip) {
+  const v = ip.toLowerCase();
+  if (v.startsWith('::ffff:')) return privateIp(v.slice(7));
+  if (v.includes(':')) return v === '::1' || v === '::' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v);
+  const [a, b] = v.split('.').map(Number);
+  return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+}
+
+async function assertPublic(u, lookupFn) {
+  if (!/^https?:$/.test(u.protocol)) throw new Error('blocked scheme');
+  if (u.port && u.port !== '80' && u.port !== '443') throw new Error('blocked port');
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  const ips = isIP(host) ? [host] : (await lookupFn(host, { all: true })).map((a) => a.address);
+  // shortcut: checks DNS then connects (a rebinding race is possible); pin the resolved IP with a custom agent if this ever matters
+  if (!ips.length || ips.some(privateIp)) throw new Error('blocked address');
+}
+
+async function readCapped(res, max) {
+  const reader = res.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    if ((size += value.length) > max) { await reader.cancel(); throw new Error('response too large'); }
+    chunks.push(value);
+  }
+}
+
+// GET a public URL taken from untrusted data: every redirect hop re-checked, body size capped.
+export async function fetchPublic(url, { signal, max = 2_000_000, accept = '*/*', lookupFn = lookup } = {}) {
+  let u = new URL(url);
+  for (let hop = 0; hop < 5; hop++) {
+    await assertPublic(u, lookupFn);
+    const res = await limited(u.host, () => fetch(u.href, { signal, redirect: 'manual', headers: { 'user-agent': UA, accept, 'accept-language': 'fa-IR,fa;q=0.9' } }));
+    const loc = res.status >= 300 && res.status < 400 && res.headers.get('location');
+    if (loc) { await res.body?.cancel(); u = new URL(loc, u); continue; }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return { url: u.href, type: res.headers.get('content-type') ?? '', body: await readCapped(res, max) };
+  }
+  throw new Error('too many redirects');
 }

@@ -1,7 +1,8 @@
 import http from 'node:http';
+import { createHmac, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { readdirSync } from 'node:fs';
-import { join, extname, normalize } from 'node:path';
+import { join, extname, normalize, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { config as defaultConfig } from './config.js';
 import { openDb } from './db.js';
@@ -12,11 +13,14 @@ import { zarinpal } from './zarinpal.js';
 import { adapters } from './adapters/index.js';
 import { wooShops } from './adapters/woocommerce.js';
 import { resolveRedirect } from './http.js';
+import { fetchLogos, listLogos, isLogoFile } from './logos.js';
+import { createVerifier } from './verify.js';
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2',
+  '.ico': 'image/x-icon', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
 };
 const CSP = "default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const DUMMY_HASH = hashPassword('timing-equalizer');
@@ -62,7 +66,12 @@ export function findLogos(dir = join(PUBLIC, 'bnpl')) {
   }
 }
 
-export function createApp({ db, search, zp, config, logos = {} }) {
+export function createApp({ db, search, zp, config, logos = {}, logoDir = null, verify = null }) {
+  // /api/verify only fetches links this server handed out: each result carries an HMAC of its link.
+  const secret = randomBytes(32);
+  const sign = (link) => createHmac('sha256', secret).update(link).digest('base64url').slice(0, 22);
+  const verifyLimit = rateLimiter(120, 60_000);
+  const logoMap = typeof logos === 'function' ? logos : () => logos;
   const loginLimit = rateLimiter(10, 10 * 60_000);
   const searchLimit = rateLimiter(20, 60_000);
   const ipOf = (req) => (config.trustProxy && String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim()) || req.socket.remoteAddress;
@@ -151,8 +160,30 @@ export function createApp({ db, search, zp, config, logos = {} }) {
         // users see shops, not the sites we gathered them from; aggregator links go through /go to the shop itself
         if (isTorob(new URL(r.link).hostname)) r.link = `/go?u=${encodeURIComponent(r.link)}`;
         if (!admin) { delete r.site; delete r.siteLabel; }
+        r.sig = sign(r.link);
       }
-      send(res, 200, { ...data, sites: admin ? data.sites : undefined, logos });
+      send(res, 200, { ...data, sites: admin ? data.sites : undefined, logos: logoMap() });
+    },
+
+    // Checks up to 10 offers on the shops' own pages: real price, stock, shipping, accepted installment providers.
+    'POST /api/verify': async (req, res) => {
+      const user = requireUser(req);
+      if (!canSearch(user)) throw new HttpError(402, 'اشتراک شما فعال نیست');
+      if (!verify) throw new HttpError(503, 'verification is off');
+      const { items } = await readJson(req);
+      if (!Array.isArray(items) || !items.length || items.length > 10) throw new HttpError(400, 'bad request');
+      if (!verifyLimit('v:' + user.id)) throw new HttpError(429, 'درخواست‌ها زیاد است، یک دقیقه صبر کنید');
+      const out = await Promise.all(items.map(async (it) => {
+        const link = String(it?.link ?? '');
+        if (!it?.sig || sign(link) !== it.sig) return { sig: it?.sig, ok: false };
+        const offer = { link, price: Number(it.price) || null, listPrice: Number(it.listPrice) || null, accepted: Array.isArray(it.accepted) ? it.accepted.map(String) : [] };
+        try {
+          return { sig: it.sig, ...(await verify(offer, AbortSignal.timeout(9000))) };
+        } catch {
+          return { sig: it.sig, ok: false };
+        }
+      }));
+      send(res, 200, out);
     },
 
     // Resolves a Torob offer to the shop's own page at click time (lazy: one request per click, not per result).
@@ -183,6 +214,17 @@ export function createApp({ db, search, zp, config, logos = {} }) {
     },
   };
 
+  // Icons downloaded from provider sites are third-party bytes: never let one run as a page on our origin.
+  async function serveLogo(res, name) {
+    const body = logoDir && isLogoFile(name) ? await readFile(join(logoDir, name)).catch(() => null) : null;
+    if (!body) throw new HttpError(404, 'not found');
+    res.writeHead(200, {
+      'content-type': TYPES[extname(name)], 'cache-control': 'public, max-age=86400',
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    });
+    res.end(body);
+  }
+
   async function serveStatic(req, res, pathname) {
     let rel;
     try { rel = normalize(decodeURIComponent(pathname === '/' ? '/index.html' : pathname)); } catch { throw new HttpError(400, 'bad path'); }
@@ -205,6 +247,7 @@ export function createApp({ db, search, zp, config, logos = {} }) {
       const route = routes[`${req.method} ${url.pathname}`];
       if (route) return await route(req, res, url);
       if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'not found');
+      if (url.pathname.startsWith('/logos/')) return await serveLogo(res, url.pathname.slice(7));
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
       await serveStatic(req, res, url.pathname);
     } catch (e) {
@@ -222,7 +265,13 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const config = defaultConfig;
   const db = openDb(config.dbPath);
   const search = createSearch({ adapters: () => [...adapters, ...wooShops(db)], getPlans: () => bnplPlans(db), timeoutMs: config.searchTimeoutMs });
-  const server = createApp({ db, search, zp: zarinpal(config.zarinpal), config, logos: findLogos() });
+  const logoDir = join(dirname(config.dbPath), 'logos');
+  const refreshLogos = () => fetchLogos(logoDir).then((l) => console.log('logos:', Object.keys(l).join(', ') || 'none yet'));
+  refreshLogos();
+  setInterval(refreshLogos, 6 * 3600_000).unref(); // retries only providers still missing
+  const operatorLogos = findLogos(); // files in public/bnpl/ win over downloaded ones
+  const verify = createVerifier({ getPlans: () => bnplPlans(db), isAggregator: isTorob });
+  const server = createApp({ db, search, zp: zarinpal(config.zarinpal), config, logoDir, verify, logos: () => ({ ...listLogos(logoDir), ...operatorLogos }) });
   server.listen(config.port, () => console.log(`listening on :${config.port}`));
   const stop = () => server.close(() => { db.close(); process.exit(0); });
   process.on('SIGTERM', stop);

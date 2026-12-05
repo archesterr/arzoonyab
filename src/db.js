@@ -78,16 +78,24 @@ export function openDb(path) {
   if (!db.prepare('SELECT count(*) n FROM plans').get().n) {
     db.prepare('INSERT INTO plans(title, days, price_toman) VALUES (?,?,?)').run('اشتراک یک‌ماهه', 30, 99000);
   }
-  // Defaults from public comparisons (Dec 2026). NULL rate = provider quotes it at checkout: listed, no math.
-  // Providers change terms often: keep them current with `cli.js bnpl-set` / `bnpl-note`.
-  const seed = db.prepare('INSERT OR IGNORE INTO bnpl_plans(id, provider, label, installments, kind, rate_min, rate_max, first_at_checkout, note) VALUES (?,?,?,?,?,?,?,?,?)');
-  seed.run('snapppay-4', 'snapppay', 'اسنپ‌پی ۴ قسطه', 4, 'fee', 0, 0, 1, null);
-  seed.run('digipay-4', 'digipay', 'دیجی‌پی ۴ قسطه', 4, 'fee', null, null, 1, 'قسط اول ۲۵٪ موقع خرید؛ کارمزد را دیجی‌پی موقع پرداخت اعلام می‌کند');
-  seed.run('digipay-12', 'digipay', 'دیجی‌پی ۱۲ ماهه', 12, 'apr', 23, 23, 0, 'وام اعتباری با سود ۲۳٪؛ حق اشتراک جداگانه هم دارد');
-  seed.run('tara-2', 'tara', 'تارا ۲ قسطه', 2, 'fee', 0, 0, 0, 'قسط اول یک ماه بعد از خرید');
-  seed.run('torobpay', 'torobpay', 'ترب‌پی', null, 'fee', 0, 0, 1, 'بدون کارمزد برای کسی که اقساط را سر وقت بدهد');
-  seed.run('azkivam', 'azkivam', 'ازکی‌وام', null, 'fee', 0, 0, 0, 'بدون کارمزد؛ ولی ممکن است فروشگاه قیمت قسطی را بالاتر بگذارد');
-  seed.run('lendo', 'lendo', 'لندو', null, 'fee', null, null, 0, 'شرایط را لندو موقع خرید اعلام می‌کند');
+  // Sourced terms (Dec 2026). A plan is shown only when every number is known; NULL rates stay hidden until set.
+  // Providers change terms: keep them current with `cli.js bnpl-set` / `bnpl-off`.
+  const seed = db.prepare('INSERT OR IGNORE INTO bnpl_plans(id, provider, label, installments, kind, rate_min, rate_max, first_at_checkout, note, enabled) VALUES (?,?,?,?,?,?,?,?,?,?)');
+  seed.run('snapppay-4', 'snapppay', 'اسنپ‌پی ۴ قسطه', 4, 'fee', 0, 0, 1, null, 1);
+  seed.run('torobpay-4', 'torobpay', 'ترب‌پی ۴ قسطه', 4, 'fee', 0, 0, 1, null, 1);
+  seed.run('tara-2', 'tara', 'تارا ۲ قسطه', 2, 'fee', 0, 0, 0, 'قسط اول یک ماه بعد از خرید', 1);
+  seed.run('azkivam-12', 'azkivam', 'ازکی‌وام ۱۲ ماهه', 12, 'apr', 22, 26, 0, 'سود ۲۲ تا ۲۶٪ بسته به طرح', 1);
+  // fees not published as a fixed table: hidden until the operator enters real terms
+  seed.run('digipay-4', 'digipay', 'دیجی‌پی ۴ قسطه', 4, 'fee', null, null, 1, null, 1);
+  seed.run('digipay-12', 'digipay', 'دیجی‌پی ۱۲ ماهه', 12, 'apr', 23, 23, 0, null, 0); // + an upfront fee scaled to the loan
+  seed.run('lendo', 'lendo', 'لندو', null, 'fee', null, null, 0, null, 1);
+  // v2: databases seeded before these terms were sourced get the same state as a fresh one
+  if (db.prepare('PRAGMA user_version').get().user_version < 2) {
+    db.exec(`DELETE FROM bnpl_plans WHERE id IN ('torobpay', 'azkivam', 'tara-12');
+      UPDATE bnpl_plans SET enabled = 0, note = NULL WHERE id = 'digipay-12';
+      UPDATE bnpl_plans SET note = NULL WHERE id IN ('snapppay-4', 'digipay-4', 'lendo');
+      PRAGMA user_version = 2;`);
+  }
   return db;
 }
 

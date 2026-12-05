@@ -55,7 +55,8 @@ test('register, subscription gate, admin extend, search', async () => {
   const data = await r.json();
   assert.equal(data.results[0].installments[0].provider, 'snapppay', 'the plan the seller accepts is first');
   assert.equal(data.results[0].installments[0].per, 250);
-  assert.ok(data.results[0].installments.length >= 7, 'every provider is listed');
+  assert.deepEqual(data.results[0].installments.map((p) => p.id), ['snapppay-4'], 'only plans this seller accepts');
+  assert.match(data.results[0].sig, /^[\w-]{22}$/);
   assert.equal(data.sites, undefined, 'users never see which sites we searched');
   assert.equal(data.results[0].siteLabel, undefined);
   const all = await (await call('/api/search?name=swatch&model=moonswatch', { sid })).json();
@@ -97,5 +98,43 @@ test('FREE_MODE: any logged-in user searches, payments and plans are off', async
     assert.equal((await fetch(url + '/api/pay', { method: 'POST', headers: { 'content-type': 'application/json', cookie: sid }, body: '{"planId":1}' })).status, 403);
   } finally {
     free.close();
+  }
+});
+
+test('verify only fetches links this server signed; logos are served sandboxed', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const vdb = openDb(':memory:');
+  const logoDir = mkdtempSync(join(tmpdir(), 'lg-'));
+  writeFileSync(join(logoDir, 'snapppay.png'), Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'));
+  const seen = [];
+  const app = createApp({
+    db: vdb, search: createSearch({ adapters: [fakeSite], getPlans: () => bnplPlans(vdb) }), zp: { configured: false },
+    config: { cookieSecure: false, publicUrl: 'http://x', freeMode: true }, logoDir, logos: { snapppay: '/logos/snapppay.png' },
+    verify: async (offer) => { seen.push(offer.link); return { ok: true, price: 900, priceChecked: true, installments: [] }; },
+  });
+  await new Promise((r) => app.listen(0, r));
+  const url = `http://127.0.0.1:${app.address().port}`;
+  const post = (path, body, sid) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...(sid && { cookie: sid }) }, body: JSON.stringify(body) });
+  try {
+    const sid = `sid=${sidOf(await post('/api/register', { phone: '09120000077', password: 'password123' }))}`;
+    const data = await (await fetch(url + '/api/search?name=swatch&model=moonswatch', { headers: { cookie: sid } })).json();
+    assert.deepEqual(data.logos, { snapppay: '/logos/snapppay.png' });
+    const r = data.results[0];
+    const out = await (await post('/api/verify', { items: [
+      { link: r.link, sig: r.sig, price: r.price },
+      { link: 'http://169.254.169.254/latest/meta-data', sig: r.sig },
+    ] }, sid)).json();
+    assert.deepEqual(out.map((o) => o.ok), [true, false]);
+    assert.deepEqual(seen, [r.link], 'the unsigned link was never fetched');
+    assert.equal((await post('/api/verify', { items: Array(11).fill({}) }, sid)).status, 400);
+
+    const logo = await fetch(url + '/logos/snapppay.png');
+    assert.equal(logo.headers.get('content-type'), 'image/png');
+    assert.match(logo.headers.get('content-security-policy'), /sandbox/);
+    assert.equal((await fetch(url + '/logos/..%2f..%2fetc%2fpasswd')).status, 404);
+  } finally {
+    app.close();
   }
 });

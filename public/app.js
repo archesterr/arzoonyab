@@ -144,7 +144,7 @@ const SORTS = {
 };
 
 function visible() {
-  const list = view.data.results.filter((r) => view.pay !== 'installment' || r.sellerInstallments);
+  const list = view.data.results.filter((r) => !r.out && (view.pay !== 'installment' || r.installments.length));
   // replicas aren't the same product: always after genuine offers, whatever the sort
   const fake = (r) => r.authenticity === 'fake';
   return list.sort((a, b) => fake(a) - fake(b) || SORTS[view.sort].cmp(a, b));
@@ -167,9 +167,15 @@ function draw() {
   const stores = new Set(list.map((r) => r.seller)).size;
   const real = list.some((r) => r.authenticity !== 'fake') ? list.filter((r) => r.authenticity !== 'fake') : list;
   const totals = real.map((r) => r.total);
+  const cheapest = Math.min(...totals);
+  const bestOffer = real.find((r) => r.total === cheapest);
+  for (const r of list) {
+    r.best = r === bestOffer;
+    for (const p of r.installments) p.vsCheapest = p.total + (r.shipping ?? 0) - cheapest;
+  }
   const maxDiscount = Math.max(0, ...real.map((r) => r.discountPct ?? 0));
   const value = { // amounts in toman; the unit is left out so the value fits a phone-width tab
-    cheap: real.length ? fa(Math.min(...totals)) : '—',
+    cheap: real.length ? fa(cheapest) : '—',
     discount: maxDiscount ? `تا ${fa(maxDiscount)}٪` : 'تخفیفی نیست',
     expensive: real.length ? fa(Math.max(...totals)) : '—',
   };
@@ -181,30 +187,69 @@ function draw() {
     el('input', { type: 'radio', name: 'pay', value: key, checked: view.pay === key, onchange: () => { view.pay = key; view.shown = PAGE; draw(); } }),
     el('span', {}, label));
 
+  view.progress = el('span', { class: 'checking', role: 'status' });
   out.replaceChildren(...[
     el('div', { class: 'sortbar', role: 'group', 'aria-label': 'مرتب‌سازی' }, tab('cheap'), tab('discount'), tab('expensive')),
     el('div', { class: 'toolbar' },
       el('p', { class: 'meta' },
-        `${fa(list.length)} پیشنهاد از ${fa(stores)} فروشگاه، قیمت‌های ساعت ${time}`,
+        `${fa(list.length)} پیشنهاد از ${fa(stores)} فروشگاه، قیمت‌های ساعت ${time} `, view.progress,
         down.length > 0 && el('span', { class: 'down' }, ` (برای مدیر: ${down.map((s) => s.label).join('، ')} جواب نداد)`)),
       el('div', { class: 'segmented small', role: 'radiogroup', 'aria-label': 'نوع خرید' },
         pay('any', 'همه'), pay('once', 'نقدی'), pay('installment', 'قسطی'))),
     list.length
       ? el('ol', { class: 'offers' }, list.slice(0, view.shown).map(offer))
-      : el('div', { class: 'empty' }, el('strong', {}, 'هیچ فروشنده‌ای اعلام نکرده قسطی می‌فروشد'), 'برای دیدن همه، «همه» را بزن.'),
+      : el('div', { class: 'empty' }, el('strong', {}, 'در این نتایج فروشنده‌ای با خرید قسطی پیدا نشد'), 'برای دیدن همه، «همه» را بزن.'),
     list.length > view.shown && el('button', {
       type: 'button', class: 'ghost more', onclick: () => { view.shown += PAGE; draw(); },
     }, `${fa(Math.min(PAGE, list.length - view.shown))} پیشنهاد دیگر (${fa(list.length - view.shown)} مانده)`),
   ].filter(Boolean)); // replaceChildren would print a literal "false" for skipped items
+  checkShown();
+}
+
+// Every offer on screen is checked on the shop's own page: real price, stock, shipping, accepted installment providers.
+async function checkShown() {
+  const current = view;
+  const todo = visible().slice(0, view.shown).filter((r) => !r.check);
+  if (!todo.length) return;
+  for (const r of todo) r.check = 'pending';
+  let done = 0;
+  const tick = () => { current.progress.textContent = done < todo.length ? `(بررسی در سایت فروشگاه‌ها: ${fa(done)} از ${fa(todo.length)})` : ''; };
+  tick();
+  const batches = [];
+  for (let i = 0; i < todo.length; i += 10) batches.push(todo.slice(i, i + 10));
+  await Promise.all(batches.map(async (batch) => {
+    const items = batch.map((r) => ({ link: r.link, sig: r.sig, price: r.price, listPrice: r.listPrice, accepted: [...new Set(r.installments.map((p) => p.provider))] }));
+    const res = await api('/api/verify', { items }).catch(() => []);
+    batch.forEach((r, i) => applyCheck(r, res[i]));
+    done += batch.length;
+    if (view === current) tick();
+  }));
+  if (view === current) draw(); // re-sort once, on checked prices
+}
+
+function applyCheck(r, v) {
+  if (!v?.ok) { r.check = 'failed'; return; }
+  r.check = 'done';
+  r.link = v.url; // straight to the product page on the shop
+  if (v.inStock === false) r.out = true;
+  r.priceChecked = v.priceChecked;
+  r.changed = v.priceChecked && v.price !== r.price;
+  r.price = v.price;
+  if (v.shipping != null) r.shipping = v.shipping;
+  r.total = r.price + (r.shipping ?? 0);
+  r.listPrice = v.listPrice;
+  r.discountPct = v.discountPct;
+  r.installments = v.installments;
 }
 
 function offer(r) {
   const ship = shipText(r.shipping);
-  return el('li', { class: `offer${r.best && view.sort === 'cheap' ? ' best' : ''}` },
+  return el('li', { class: `offer${r.best && view.sort === 'cheap' ? ' best' : ''}${r.check === 'pending' ? ' pending' : ''}` },
     el('div', { class: 'body' },
       el('div', { class: 'where' }, el('b', {}, r.seller ?? 'فروشگاه')),
       el('h3', {}, linkOut(r.link, r.title)),
       el('div', { class: 'tags' },
+        r.priceChecked && el('span', { class: 'tag ok' }, r.changed ? 'قیمت از سایت فروشگاه به‌روز شد' : 'قیمت در سایت فروشگاه تأیید شد'),
         r.discountPct > 0 && el('span', { class: 'tag off' }, `${fa(r.discountPct)}٪ تخفیف`),
         r.best && el('span', { class: 'tag gold' }, 'کمترین قیمت'),
         r.authenticity === 'original' && el('span', { class: 'tag' }, 'اصل'),
@@ -221,52 +266,37 @@ function offer(r) {
   );
 }
 
-// Provider mark: the official logo if the operator added public/bnpl/<provider>.svg, a coloured letter otherwise.
+// Provider mark: the provider's own icon (downloaded from its site), a coloured letter until it arrives.
 const MARK = { snapppay: 'S', digipay: 'D', tara: 'T', torobpay: 'TP', azkivam: 'A', lendo: 'L' };
 function badge(p) {
   const logo = view?.data.logos?.[p.provider];
-  return el('span', { class: `bp bp-${p.provider}${logo ? ' logo' : ''}${p.accepted ? '' : ' dim'}`, 'aria-hidden': 'true' },
-    logo ? el('img', { src: logo, alt: '', width: 26, height: 26 }) : MARK[p.provider] ?? p.label[0]);
+  return el('span', { class: `bp bp-${p.provider}${logo ? ' logo' : ''}`, 'aria-hidden': 'true' },
+    logo ? el('img', { src: logo, alt: '', width: 24, height: 24 }) : MARK[p.provider] ?? p.label[0]);
 }
 const pct = (n) => `${fa(n)}٪`;
+const range = (a, b, f) => (b != null && b !== a ? `${f(a)} تا ${f(b)}` : f(a));
 
-// One line that answers "does the price change if I pay in installments, and by how much?"
-function headline(r) {
-  const known = r.installments.filter((p) => p.extra != null);
-  const pool = known.some((p) => p.accepted) ? known.filter((p) => p.accepted) : known;
-  const best = pool.sort((a, b) => a.extra - b.extra)[0];
-  if (!best) return 'شرایط اقساط را ببین';
-  if (best.extra === 0 && !best.extraMax) return `قسطی بدون افزایش قیمت با ${best.label}`;
-  return `قسطی دست‌کم ${fa(best.extra)} تومان گران‌تر (${pct(best.extraPct)}) با ${best.label}`;
-}
-
+// Only plans this seller accepts and whose every number is known reach here (server-side shopPlans).
 function installments(r) {
-  const accepted = r.installments.filter((p) => p.accepted);
+  const best = [...r.installments].sort((a, b) => a.extra - b.extra)[0];
+  const line = best.extra === 0 && !best.extraMax
+    ? `قسطی بدون افزایش قیمت با ${best.label}`
+    : `قسطی از ${fa(best.extra)} تومان بیشتر (${pct(best.extraPct)}) با ${best.label}`;
   return el('details', { class: 'inst' },
     el('summary', {},
       el('span', { class: 'marks' }, r.installments.filter((p, i, a) => a.findIndex((q) => q.provider === p.provider) === i).map(badge)),
-      el('span', {}, headline(r))),
-    el('p', { class: 'hint' }, accepted.length
-      ? `این فروشنده ${accepted.map((p) => p.label).filter((v, i, a) => a.indexOf(v) === i).join('، ')} را می‌پذیرد. بقیه را قبل از خرید از فروشنده بپرس.`
-      : r.sellerInstallments
-        ? 'این فروشنده قسطی می‌فروشد ولی روشش را اعلام نکرده. قبل از خرید بپرس.'
-        : 'این فروشنده چیزی درباره قسطی اعلام نکرده. اگر بپذیرد، هزینه‌ها این‌طور است:'),
-    el('ul', {}, r.installments.map((p) => plan(p))));
+      el('span', {}, line)),
+    el('ul', {}, r.installments.map(plan)));
 }
 
 function plan(p) {
-  const range = (a, b, f) => (b != null && b !== a ? `${f(a)} تا ${f(b)}` : f(a));
-  const count = p.per ? `${fa(p.installments)} قسط ${range(p.per, p.perMax, fa)} تومانی`
-    : p.installments ? `${fa(p.installments)} قسط` : 'تعداد قسط را خودش تعیین می‌کند';
-  const change = p.extra == null
-    ? el('span', { class: 'muted' }, 'کارمزد موقع پرداخت اعلام می‌شود')
-    : p.extra === 0 && !p.extraMax
-      ? el('span', { class: 'same' }, 'قیمت تغییر نمی‌کند')
-      : el('span', { class: 'more' }, `${range(p.extra, p.extraMax, fa)} تومان گران‌تر (${range(p.extraPct, p.extraPctMax, pct)})`);
-  return el('li', { class: p.accepted ? 'yes' : '' },
-    el('div', { class: 'head' }, badge(p), el('b', {}, p.label), p.accepted && el('span', { class: 'ok' }, 'این فروشنده می‌پذیرد')),
-    el('div', {}, count, p.firstAtCheckout ? '، قسط اول موقع خرید' : ''),
-    el('div', {}, 'تغییر قیمت: ', change, p.total != null && p.extra > 0 ? `، جمع ${range(p.total, p.totalMax, fa)}` : ''),
+  return el('li', {},
+    el('div', { class: 'head' }, badge(p), el('b', {}, p.label)),
+    el('div', {}, `${fa(p.installments)} قسط ${range(p.per, p.perMax, fa)} تومانی`, p.firstAtCheckout ? '، قسط اول موقع خرید' : ''),
+    el('div', {}, p.extra === 0 && !p.extraMax
+      ? el('span', { class: 'same' }, 'بدون افزایش قیمت')
+      : [el('span', { class: 'more' }, `${range(p.extra, p.extraMax, fa)} تومان بیشتر از نقد (${range(p.extraPct, p.extraPctMax, pct)})`),
+         `، جمع ${range(p.total, p.totalMax, fa)} تومان`]),
     p.vsCheapest > 0 && el('div', { class: 'muted' }, `${fa(p.vsCheapest)} تومان بیشتر از ارزون‌ترین خرید نقدی`),
     p.note && el('div', { class: 'muted' }, p.note));
 }

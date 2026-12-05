@@ -197,6 +197,9 @@ button:disabled { opacity: .55; cursor: progress; }
 .tag { font-size: .76rem; line-height: 1.7; padding: 0 .5rem; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
 .tag.off { border-color: transparent; background: var(--crimson-soft); color: var(--crimson); font-weight: 700; }
 .tag.gold { border-color: transparent; background: color-mix(in srgb, var(--saffron) 22%, transparent); color: var(--ink); font-weight: 700; }
+.tag.ok { border-color: transparent; background: var(--tile-soft); color: var(--tile-deep); }
+.offer.pending .buy b { opacity: .45; }
+.toolbar .checking { color: var(--tile-deep); }
 .tag.bad { border-color: color-mix(in srgb, var(--crimson) 40%, transparent); color: var(--crimson); }
 
 .buy { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: .1rem; text-align: left; white-space: nowrap; }
@@ -240,7 +243,6 @@ button.more { width: 100%; margin-top: .8rem; min-height: 46px; }
 .bp { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; overflow: hidden; color: #fff; font: 700 .68rem/1 system-ui, sans-serif; flex-shrink: 0; }
 .bp.logo { background: #fff; border: 1px solid var(--line); }
 .bp img { width: 100%; height: 100%; object-fit: contain; }
-.bp.dim { opacity: .5; }
 .bp-snapppay { background: #13A86B; }
 .bp-digipay { background: #2D6BE4; }
 .bp-tara { background: #7A3FD1; }

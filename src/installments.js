@@ -42,3 +42,8 @@ export function installmentPlans(price, plans, accepted = []) {
     // plans the seller confirmed first, then cheapest; unknown terms last
     .sort((a, b) => b.accepted - a.accepted || (a.total ?? Infinity) - (b.total ?? Infinity));
 }
+
+// What a buyer sees for one offer: plans this seller is confirmed to accept, with every number known.
+// Anything we can't compute exactly is left out rather than shown as "unknown".
+export const shopPlans = (price, plans, accepted) =>
+  installmentPlans(price, plans, accepted).filter((p) => p.accepted && p.total != null && p.per != null);
