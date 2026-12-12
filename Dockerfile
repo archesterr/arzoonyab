@@ -7,7 +7,7 @@ FROM busybox:1.37 AS prep
 RUN mkdir -p /out/data && chown 65532:65532 /out/data
 
 # Vazirmatn (OFL) from the npm registry, pinned; only the variable woff2 is kept. Fails the build if it is missing.
-FROM node:22-alpine AS fonts
+FROM node:25-alpine AS fonts
 WORKDIR /f
 RUN npm pack vazirmatn@33.0.3 --silent && tar xzf vazirmatn-33.0.3.tgz \
  && f="$(find package -name 'Vazirmatn\[wght\].woff2' | head -1)" \
